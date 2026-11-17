@@ -1,13 +1,13 @@
 # LlegoYa - Backend de Aplicaciones 2026 (Grupo 75)
 
-Este repositorio contiene la solución backend para el sistema de logística y entregas "LlegoYa", desarrollado como Trabajo Práctico Integrador para la materia Backend de Aplicaciones. 
+Este repositorio aloja el desarrollo del backend de LlegoYa, un sistema de logística y entregas para el Trabajo Práctico Integrador de Backend de Aplicaciones.
 
-El sistema permite a una organización coordinar entregas desde diferentes puntos de distribución hacia destinatarios en una región específica, gestionando capacidades de vehículos y restricciones de pedidos.
+El objetivo del sistema es ayudar a una organización a coordinar entregas desde diferentes puntos de distribución hacia destinatarios en una región específica, gestionando capacidades de vehículos y restricciones de pedidos.
 
 
 
-## Arquitectura del Sistema
-El proyecto está construido bajo una arquitectura basada en microservicios con Java y Spring Boot[cite: 10], cumpliendo con los siguientes lineamientos:
+## Arquitectura prevista
+El proyecto parte de una aplicación Spring Boot inicial. La arquitectura de microservicios prevista incluye los siguientes componentes:
 
 * **Servicio de Pedidos:** Gestiona el ciclo de vida de los pedidos, ABM de órdenes, almacenamiento de datos, control de peso/volumen y estados comerciales.
 * **Servicio de Entrega:** Administra la flota de vehículos, restricciones de carga, planificación de despachos y liquidación de resultados tras los viajes.
@@ -16,8 +16,8 @@ El proyecto está construido bajo una arquitectura basada en microservicios con 
 * **Componente Común (JAR):** Incluye una dependencia Maven reutilizable compartida entre los microservicios funcionales.
 * **Persistencia:** Almacenamiento de pedidos, vehículos, despachos y paradas en un DBMS relacional.
 
-## Integraciones Externas
-El sistema enriquece sus decisiones consumiendo información de las siguientes APIs públicas:
+## Integraciones externas previstas
+El sistema prevé consumir información de las siguientes APIs públicas:
 * **OSRM:** Para calcular distancias, tiempos de viaje y definir el orden óptimo de visita.
 * **Nominatim:** Para geocodificar direcciones de texto a coordenadas espaciales.
 * **Open-Meteo:** Para consultar el estado del clima en las zonas de entrega.
@@ -28,14 +28,19 @@ El sistema enriquece sus decisiones consumiendo información de las siguientes A
 * **Administrador:** Configura Keycloak y accesos.
 * **Destinatario:** Acceso público de consulta para seguimiento.
 
-## Tecnologías Utilizadas
-* **Backend:** Java, Spring Boot, Spring Security.
-* **Documentación de API:** OpenAPI / Swagger.
-* **Autenticación:** Keycloak (OIDC / JWT).
-* **Despliegue:** Contenerización de todos los servicios mediante Docker Compose.
+## Tecnologías del proyecto
+* **Base actual:** Java y Spring Boot.
+* **Documentación de API prevista:** OpenAPI / Swagger.
+* **Autenticación prevista:** Spring Security y Keycloak (OIDC / JWT).
+* **Despliegue previsto:** Docker Compose.
 
 ## Instalación y Despliegue
 
 1. Clonar el repositorio:
    ```bash
-   git clone [https://labsys.frc.utn.edu.ar/gitlab/lopezpelaez413223/tp-backend-grupo-75.git](https://labsys.frc.utn.edu.ar/gitlab/lopezpelaez413223/tp-backend-grupo-75.git)
+   git clone https://labsys.frc.utn.edu.ar/gitlab/lopezpelaez413223/tp-backend-grupo-75.git
+   ```
+
+## Contribuir
+
+Consultá la [guía de contribución](CONTRIBUTING.md) para trabajar con ramas, revisiones y la definición de terminado.
