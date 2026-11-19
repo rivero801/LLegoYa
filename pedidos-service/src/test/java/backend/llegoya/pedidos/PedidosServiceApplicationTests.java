@@ -1,13 +1,12 @@
-package backend.TP_Grupo_75_LlegoYa;
+package backend.llegoya.pedidos;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 
 @SpringBootTest
-class TpGrupo75LlegoYaApplicationTests {
+class PedidosServiceApplicationTests {
 
-	@Test
-	void contextLoads() {
-	}
-
+    @Test
+    void contextLoads() {
+    }
 }

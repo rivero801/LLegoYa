@@ -7,7 +7,7 @@ El objetivo del sistema es ayudar a una organización a coordinar entregas desde
 
 
 ## Arquitectura prevista
-El proyecto parte de una aplicación Spring Boot inicial. La arquitectura de microservicios prevista incluye los siguientes componentes:
+El proyecto tiene un reactor Maven con tres aplicaciones Spring Boot y una biblioteca compartida. La arquitectura de microservicios prevista incluye los siguientes componentes:
 
 * **Servicio de Pedidos:** Gestiona el ciclo de vida de los pedidos, ABM de órdenes, almacenamiento de datos, control de peso/volumen y estados comerciales.
 * **Servicio de Entrega:** Administra la flota de vehículos, restricciones de carga, planificación de despachos y liquidación de resultados tras los viajes.
@@ -40,6 +40,41 @@ El sistema prevé consumir información de las siguientes APIs públicas:
    ```bash
    git clone https://labsys.frc.utn.edu.ar/gitlab/lopezpelaez413223/tp-backend-grupo-75.git
    ```
+
+## Módulos y desarrollo local
+
+El POM raíz agrupa los cuatro módulos y gestiona las versiones de sus dependencias. Las tres aplicaciones tienen arranque y prueba de contexto propios. Las funcionalidades de negocio, el enrutamiento del Gateway y la seguridad forman parte de las tareas siguientes.
+
+| Módulo | Responsabilidad | Puerto local |
+|---|---|---|
+| `llegoya-commons` | Biblioteca JAR para tipos y utilidades compartidos acordados por el equipo. | — |
+| `pedidos-service` | Base MVC del futuro servicio de pedidos, estados y seguimiento. | `8081` |
+| `entregas-service` | Base MVC del futuro servicio de flota, planificación y entregas. | `8082` |
+| `api-gateway` | Base WebFlux del futuro punto de entrada y enrutamiento. | `8080` |
+
+Instalá Git y el JDK 25. Los comandos usan el Maven Wrapper de la raíz y requieren acceso a Maven Central para la primera descarga.
+
+Compilá, ejecutá las pruebas y empaquetá todos los módulos desde la raíz:
+
+```powershell
+.\mvnw.cmd clean verify
+```
+
+Para ejecutar solo las pruebas de Pedidos y de sus dependencias dentro del reactor:
+
+```powershell
+.\mvnw.cmd -pl pedidos-service -am test
+```
+
+Después de `verify`, ejecutá cada aplicación en una terminal propia:
+
+```powershell
+java -jar pedidos-service/target/pedidos-service-0.0.1-SNAPSHOT.jar
+java -jar entregas-service/target/entregas-service-0.0.1-SNAPSHOT.jar
+java -jar api-gateway/target/api-gateway-0.0.1-SNAPSHOT.jar
+```
+
+En Linux, usá `sh mvnw` en lugar de `.\mvnw.cmd`. Pedidos y Entregas publican su documento OpenAPI en `/v3/api-docs` y Swagger UI en `/swagger-ui.html` en sus respectivos puertos.
 
 ## Contribuir
 
