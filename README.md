@@ -11,7 +11,7 @@ El proyecto tiene un reactor Maven con tres aplicaciones Spring Boot y una bibli
 
 * **Servicio de Pedidos:** Gestiona el ciclo de vida de los pedidos, ABM de órdenes, almacenamiento de datos, control de peso/volumen y estados comerciales.
 * **Servicio de Entrega:** Administra la flota de vehículos, restricciones de carga, planificación de despachos y liquidación de resultados tras los viajes.
-* **API Gateway:** Funciona como único punto de entrada a los servicios backend, encargándose del enrutamiento y aplicando un filtro de seguridad.
+* **API Gateway:** Punto de entrada previsto para el tráfico externo del backend, con enrutamiento explícito. La seguridad se incorpora en T12.
 * **Seguridad (Identity Provider):** Integración con Keycloak para la autenticación y autorización mediante OpenID Connect (OIDC) y validación de tokens JWT basada en roles.
 * **Componente Común (JAR):** Incluye una dependencia Maven reutilizable compartida entre los microservicios funcionales.
 * **Persistencia:** Almacenamiento de pedidos, vehículos, despachos y paradas en un DBMS relacional.
@@ -43,14 +43,14 @@ El sistema prevé consumir información de las siguientes APIs públicas:
 
 ## Módulos y desarrollo local
 
-El POM raíz agrupa los cuatro módulos y gestiona las versiones de sus dependencias. Las tres aplicaciones tienen arranque y prueba de contexto propios. Las funcionalidades de negocio, el enrutamiento del Gateway y la seguridad forman parte de las tareas siguientes.
+El POM raíz agrupa los cuatro módulos y gestiona las versiones de sus dependencias. Las tres aplicaciones tienen arranque y prueba de contexto propios. Las funcionalidades de negocio y la seguridad se incorporan en tareas posteriores.
 
 | Módulo | Responsabilidad | Puerto local |
 |---|---|---|
 | `llegoya-commons` | Biblioteca JAR para tipos y utilidades compartidos acordados por el equipo. | — |
 | `pedidos-service` | Base MVC del futuro servicio de pedidos, estados y seguimiento. | `8081` |
 | `entregas-service` | Base MVC del futuro servicio de flota, planificación y entregas. | `8082` |
-| `api-gateway` | Base WebFlux del futuro punto de entrada y enrutamiento. | `8080` |
+| `api-gateway` | Punto de entrada WebFlux con enrutamiento explícito. | `8080` |
 
 Instalá Git y el JDK 25. Los comandos usan el Maven Wrapper de la raíz y requieren acceso a Maven Central para la primera descarga.
 
@@ -75,6 +75,31 @@ java -jar api-gateway/target/api-gateway-0.0.1-SNAPSHOT.jar
 ```
 
 En Linux, usá `sh mvnw` en lugar de `.\mvnw.cmd`. Pedidos y Entregas publican su documento OpenAPI en `/v3/api-docs` y Swagger UI en `/swagger-ui.html` en sus respectivos puertos.
+
+## API Gateway
+
+El Gateway WebFlux arranca en el puerto `8080` sin iniciar Pedidos, Entregas ni Keycloak. En la configuración inicial, la lista de operaciones permitidas está vacía. Toda solicitud a una ruta sin definir recibe HTTP `404` desde el Gateway.
+
+Los prefijos públicos previstos son `/api/pedidos` y `/api/entregas`. Cuando se acuerden los contratos REST, cada operación se declarará en `spring.cloud.gateway.server.webflux.routes` con su destino, método HTTP y path permitido. El path se conserva salvo que el contrato requiera una transformación explícita. Swagger, OpenAPI, Actuator y las rutas internas quedan fuera de la lista.
+
+| Variable | Destino local por defecto | Ejemplo en Docker Compose |
+|---|---|---|
+| `PEDIDOS_BASE_URL` | `http://127.0.0.1:8081` | `http://pedidos-service:8081` |
+| `ENTREGAS_BASE_URL` | `http://127.0.0.1:8082` | `http://entregas-service:8082` |
+
+Al definir una ruta de Pedidos o Entregas, su URI debe referenciar respectivamente `llegoya.gateway.pedidos-base-url` y `llegoya.gateway.entregas-base-url`. El tiempo máximo de conexión es de 1000 ms y el de espera de respuesta es de 5 segundos. El vencimiento de la espera de respuesta devuelve HTTP `504`. Una conexión rechazada se informa con un `5xx`.
+
+Para verificar el Gateway y generar su JAR desde la raíz:
+
+```powershell
+.\mvnw.cmd -pl api-gateway -am test
+.\mvnw.cmd -pl api-gateway -am package
+java -jar api-gateway/target/api-gateway-0.0.1-SNAPSHOT.jar
+```
+
+Las pruebas del Gateway usan dos servidores HTTP simulados en puertos dinámicos. Las rutas del perfil `routing-test` están bajo `src/test/resources` y quedan fuera del JAR. El reenvío con operaciones de negocio se verificará cuando existan los contratos y los endpoints correspondientes.
+
+La lista controla qué tráfico reenvía el Gateway. T12 cubre JWT, roles y protección de los servicios. T36 debe publicar solo el puerto del Gateway para el tráfico externo del backend y mantener los puertos de Pedidos y Entregas en la red de Compose. Durante el desarrollo local, el acceso directo a `8081` y `8082` depende de cómo se inicien los servicios y de la red.
 
 ## Contribuir
 

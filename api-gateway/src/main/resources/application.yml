@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          discovery:
+            locator:
+              enabled: false
+          httpclient:
+            connect-timeout: 1000
+            response-timeout: 5s
+          routes: []
+
+server:
+  port: 8080
+
+llegoya:
+  gateway:
+    pedidos-base-url: ${PEDIDOS_BASE_URL:http://127.0.0.1:8081}
+    entregas-base-url: ${ENTREGAS_BASE_URL:http://127.0.0.1:8082}

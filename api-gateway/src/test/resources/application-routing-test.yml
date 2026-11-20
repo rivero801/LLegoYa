@@ -1,0 +1,27 @@
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: pedidos-test
+              uri: ${llegoya.gateway.pedidos-base-url}
+              predicates:
+                - Method=POST
+                - name: Path
+                  args:
+                    patterns.0: /api/pedidos/prueba
+                    matchTrailingSlash: false
+            - id: entregas-test
+              uri: ${llegoya.gateway.entregas-base-url}
+              predicates:
+                - Method=GET
+                - name: Path
+                  args:
+                    patterns.0: /api/entregas/prueba
+                    matchTrailingSlash: false
+            - id: pedidos-unavailable-test
+              uri: ${test.unavailable-base-url}
+              predicates:
+                - Method=POST
+                - Path=/api/pedidos/prueba-sin-destino
