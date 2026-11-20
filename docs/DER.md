@@ -1,6 +1,6 @@
 # DER de LlegoYa
 
-Este diagrama corrige la relación entre `PEDIDO` y `PARADA` para conservar el historial de cada visita. Las cardinalidades y campos fuera de esta relación reflejan el DER recibido como contexto; la propiedad de entidades y referencias entre microservicios debe confirmarse con T03.
+Este diagrama corrige la relación entre `PEDIDO` y `PARADA` para conservar el historial de cada visita. Las cardinalidades y campos fuera de esta relación reflejan el DER recibido como contexto.
 
 ```mermaid
 erDiagram
@@ -121,3 +121,25 @@ El pedido `101` se intenta entregar en tres recorridos. Cada fila de `PARADA` se
 | 744 | 96 | ENTREGADA | 2 | ENTREGADO |
 
 Si la tercera parada también termina `FALLIDA`, el contador llega a 3 y el pedido pasa a `DEVUELTO`. En ambos casos quedan registradas las tres paradas; la parada anterior no se reutiliza ni se sobrescribe.
+
+
+---
+
+## Propiedad de Entidades, Direcciones y Referencias Interservicio (T03)
+
+Si bien la persistencia reside en una única base de datos (`llegoya_db`), cada microservicio es dueño exclusivo de su dominio funcional y administra sus propias entidades a través de su API (coherente con C2 y los endpoints definidos en la Sección 7):
+
+| Microservicio | Entidades que administra | Responsabilidad principal |
+| :--- | :--- | :--- |
+| **`pedidos-service`** | • `PEDIDO`<br>• `DIRECCION` *(direcciones de destino de pedidos)*<br>• `HISTORICO_ESTADO_PEDIDO` | Alta, modificación, cancelación, contador de intentos fallidos y token público de seguimiento del pedido. |
+| **`entregas-service`** | • `DEPOSITO`<br>• `DIRECCION` *(direcciones de depósitos)*<br>• `VEHICULO`<br>• `ENTREGA`<br>• `PARADA`<br>• `HISTORICO_ESTADO_ENTREGAS` | Gestión de depósitos y flota, geocodificación, cálculo de rutas, planificación y ejecución de paradas. |
+
+### Reglas de propiedad y referencias entre servicios
+1. **Propiedad de `DIRECCION`:** Aunque la tabla `DIRECCION` sea única en el modelo de datos, cada microservicio gestiona únicamente los registros de su dominio: `entregas-service` crea/actualiza la dirección asociada a un `DEPOSITO`, y `pedidos-service` crea/actualiza la dirección de destino asociada a un `PEDIDO`.
+2. **Referencia `PEDIDO.id_Deposito` → `DEPOSITO.id_Deposito`:** `entregas-service` es dueño de `DEPOSITO`. Al registrar o modificar un pedido, `pedidos-service` guarda `id_Deposito` y valida por API (`GET /depositos/{idDeposito}`) que exista y esté activo.
+3. **Referencia `PARADA.nro_Pedido` → `PEDIDO.nro_Pedido`:** `pedidos-service` es dueño de `PEDIDO`. Al planificar una entrega (`POST /entregas`), `entregas-service` consulta los pedidos a `pedidos-service` para verificar estado (`PENDIENTE`), depósito común, peso y volumen, y crea cada `PARADA` vinculada a `nro_Pedido` y a su `id_Direccion` de destino.
+
+### DTOs de intercambio entre microservicios (`llegoya-commons`)
+- **`DireccionDTO`**: `idDireccion`, `calle`, `altura`, `piso`, `departamento`, `barrio`, `ciudad`, `provincia`, `codigoPostal`, `latitud` (`Double`), `longitud` (`Double`).
+- **`DepositoDTO`** *(Entregas → Pedidos)*: `idDeposito`, `nombre`, `activo`, `direccion` (`DireccionDTO`).
+- **`PedidoResumenDTO`** *(Pedidos → Entregas)*: `nroPedido`, `idDeposito`, `estado`, `peso`, `volumen`, `esFragil`, `direccionDestino` (`DireccionDTO`).
