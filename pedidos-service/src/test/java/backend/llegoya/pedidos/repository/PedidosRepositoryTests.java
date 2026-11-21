@@ -17,10 +17,7 @@ import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(properties = {
-        "PEDIDOS_APP_PASSWORD=${PEDIDOS_APP_PASSWORD:pedidos_app}",
-        "PEDIDOS_MIGRATOR_PASSWORD=${PEDIDOS_MIGRATOR_PASSWORD:pedidos_migrator}"
-})
+@SpringBootTest
 @Transactional
 @EnabledIf("isPostgresRunning")
 class PedidosRepositoryTests {
