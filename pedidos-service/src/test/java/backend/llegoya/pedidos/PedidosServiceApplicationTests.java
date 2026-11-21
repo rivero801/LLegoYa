@@ -1,14 +1,17 @@
 package backend.llegoya.pedidos;
 
-import backend.llegoya.commons.exception.GlobalExceptionHandler;
-import backend.llegoya.commons.filter.CorrelationIdFilter;
+import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import backend.llegoya.commons.exception.GlobalExceptionHandler;
+import backend.llegoya.commons.filter.CorrelationIdFilter;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration",
+        "spring.flyway.enabled=false"
+})
 class PedidosServiceApplicationTests {
 
     @Autowired

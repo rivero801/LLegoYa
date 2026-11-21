@@ -8,7 +8,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import backend.llegoya.commons.exception.GlobalExceptionHandler;
 import backend.llegoya.commons.filter.CorrelationIdFilter;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration",
+        "spring.flyway.enabled=false"
+})
 class EntregasServiceApplicationTests {
 
     @Autowired
