@@ -76,6 +76,10 @@ java -jar api-gateway/target/api-gateway-0.0.1-SNAPSHOT.jar
 
 En Linux, usá `sh mvnw` en lugar de `.\mvnw.cmd`. Pedidos y Entregas publican su documento OpenAPI en `/v3/api-docs` y Swagger UI en `/swagger-ui.html` en sus respectivos puertos.
 
+## PostgreSQL local
+
+Para iniciar Pedidos o Entregas con persistencia, levantá PostgreSQL y configurá las credenciales del servicio según la [guía de PostgreSQL](infra/postgres/README.md). Las pruebas de contexto del reactor pueden ejecutarse sin PostgreSQL.
+
 ## Contribuir
 
 Consultá la [guía de contribución](CONTRIBUTING.md) para trabajar con ramas, revisiones y la definición de terminado.
