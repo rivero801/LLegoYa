@@ -224,3 +224,4 @@ class EntregasRepositoryTests {
         assertTrue(historialPedido500.stream().anyMatch(p -> p.getEstado().getNombre().equals("PENDIENTE")));
     }
 }
+
