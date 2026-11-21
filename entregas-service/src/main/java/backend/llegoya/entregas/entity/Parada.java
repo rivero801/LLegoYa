@@ -1,0 +1,124 @@
+package backend.llegoya.entregas.entity;
+
+import jakarta.persistence.*;
+import java.util.Objects;
+
+@Entity
+@Table(name = "parada")
+public class Parada {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "cod_parada")
+    private Integer codParada;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "id_entrega", nullable = false)
+    private Entrega entrega;
+
+    /**
+     * Referencia lógica a PEDIDO.nro_Pedido (pedidos-service).
+     * No posee restricción UNIQUE global ya que un mismo pedido puede
+     * registrar múltiples paradas ante reintentos de entrega.
+     */
+    @Column(name = "nro_pedido", nullable = false)
+    private Integer nroPedido;
+
+    /**
+     * Referencia lógica a PEDIDO.id_Direccion (pedidos-service).
+     * Identifica la dirección de destino del pedido en el dominio de pedidos.
+     * No posee clave foránea física contra entregas.direccion, ya que dicha
+     * tabla solo gestiona las direcciones de depósitos de entregas-service.
+     */
+    @Column(name = "id_direccion", nullable = false)
+    private Integer idDireccion;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "id_estado", nullable = false)
+    private Estado estado;
+
+    @Column(name = "orden", nullable = false)
+    private Integer orden;
+
+    public Parada() {
+    }
+
+    public Parada(Entrega entrega, Integer nroPedido, Integer idDireccion, Estado estado, Integer orden) {
+        this.entrega = entrega;
+        this.nroPedido = nroPedido;
+        this.idDireccion = idDireccion;
+        this.estado = estado;
+        this.orden = orden;
+    }
+
+    public Integer getCodParada() {
+        return codParada;
+    }
+
+    public void setCodParada(Integer codParada) {
+        this.codParada = codParada;
+    }
+
+    public Entrega getEntrega() {
+        return entrega;
+    }
+
+    public void setEntrega(Entrega entrega) {
+        this.entrega = entrega;
+    }
+
+    public Integer getNroPedido() {
+        return nroPedido;
+    }
+
+    public void setNroPedido(Integer nroPedido) {
+        this.nroPedido = nroPedido;
+    }
+
+    public Integer getIdDireccion() {
+        return idDireccion;
+    }
+
+    public void setIdDireccion(Integer idDireccion) {
+        this.idDireccion = idDireccion;
+    }
+
+    public Estado getEstado() {
+        return estado;
+    }
+
+    public void setEstado(Estado estado) {
+        this.estado = estado;
+    }
+
+    public Integer getOrden() {
+        return orden;
+    }
+
+    public void setOrden(Integer orden) {
+        this.orden = orden;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        Parada parada = (Parada) o;
+        return Objects.equals(codParada, parada.codParada);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(codParada);
+    }
+
+    @Override
+    public String toString() {
+        return "Parada{" +
+                "codParada=" + codParada +
+                ", nroPedido=" + nroPedido +
+                ", idDireccion=" + idDireccion +
+                ", orden=" + orden +
+                '}';
+    }
+}
