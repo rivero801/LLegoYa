@@ -1,0 +1,114 @@
+{
+  "realm": "llegoya",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "defaultSignatureAlgorithm": "RS256",
+  "roles": {
+    "realm": [
+      {
+        "name": "ADMINISTRADOR",
+        "description": "Administración funcional de LlegoYa"
+      },
+      {
+        "name": "OPERADOR_LOGISTICO",
+        "description": "Coordinación de operaciones logísticas"
+      },
+      {
+        "name": "REPARTIDOR",
+        "description": "Ejecución de entregas"
+      }
+    ]
+  },
+  "scopeMappings": [
+    {
+      "client": "llegoya-web",
+      "roles": [
+        "ADMINISTRADOR",
+        "OPERADOR_LOGISTICO",
+        "REPARTIDOR"
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "llegoya-web",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "basic"
+      ],
+      "optionalClientScopes": [],
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://127.0.0.1:8090/callback"
+      ],
+      "webOrigins": [
+        "http://127.0.0.1:8090"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "Audiencia llegoya-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "llegoya-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "Roles funcionales",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "llegoya-interno",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "basic"
+      ],
+      "optionalClientScopes": [],
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": false,
+      "serviceAccountsEnabled": true,
+      "redirectUris": [],
+      "webOrigins": [],
+      "protocolMappers": [
+        {
+          "name": "Audiencia llegoya-api-interna",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "llegoya-api-interna",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ]
+}

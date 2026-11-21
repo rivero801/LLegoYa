@@ -1,6 +1,6 @@
 # DER de LlegoYa
 
-Este diagrama corrige la relación entre `PEDIDO` y `PARADA` para conservar el historial de cada visita. Las cardinalidades y campos fuera de esta relación reflejan el DER recibido como contexto; la propiedad de entidades y referencias entre microservicios debe confirmarse con T03.
+Este diagrama corrige la relación entre `PEDIDO` y `PARADA` para conservar el historial de cada visita. Las cardinalidades y campos fuera de esta relación reflejan el DER recibido como contexto.
 
 ```mermaid
 erDiagram
@@ -15,6 +15,7 @@ erDiagram
     DEPOSITO ||--o{ PEDIDO : origina
     DEPOSITO ||--o{ VEHICULO : tiene
     DIRECCION ||--o{ DEPOSITO : ubica
+    DIRECCION ||--o{ PEDIDO : destino
     DIRECCION ||--o{ PARADA : destino
 
     VEHICULO ||--o{ ENTREGA : realiza
@@ -59,6 +60,7 @@ erDiagram
     PEDIDO {
         Integer nro_Pedido PK
         Integer id_Deposito FK
+        Integer id_Direccion FK
         String destinatario
         Double peso
         Double volumen
@@ -107,6 +109,8 @@ erDiagram
 - Un pedido puede tener cero o muchas paradas históricas: cada nuevo intento en un recorrido crea una parada propia.
 - Cada parada corresponde a exactamente un pedido y pertenece a exactamente una entrega.
 - `PARADA.nro_Pedido` no es único. Si Pedido y Entregas usan bases separadas, esta columna es una referencia lógica, no una clave foránea física entre bases.
+- Cada `PEDIDO` referencia exactamente una dirección de destino mediante `PEDIDO.id_Direccion`; una dirección puede ser destino de varios pedidos.
+- `PARADA.id_Direccion` registra la dirección de destino usada por ese intento y corresponde a `PEDIDO.id_Direccion`. Si Pedido y Entregas usan bases separadas, es una referencia lógica a una dirección propiedad de `pedidos-service`, no una clave foránea física entre bases.
 - Que un pedido no pueda estar asignado a dos entregas activas simultáneamente se valida como regla de negocio al planificar; no se impone con unicidad global sobre `nro_Pedido`.
 - `cant_Intentos_Fallidos` cuenta resultados fallidos confirmados, no el número total de paradas. Una misma operación repetida no debe incrementar el contador dos veces.
 
@@ -121,3 +125,26 @@ El pedido `101` se intenta entregar en tres recorridos. Cada fila de `PARADA` se
 | 744 | 96 | ENTREGADA | 2 | ENTREGADO |
 
 Si la tercera parada también termina `FALLIDA`, el contador llega a 3 y el pedido pasa a `DEVUELTO`. En ambos casos quedan registradas las tres paradas; la parada anterior no se reutiliza ni se sobrescribe.
+
+
+---
+
+## Propiedad de Entidades, Direcciones y Referencias Interservicio (T03)
+
+Si bien la persistencia reside en una única base de datos (`llegoya_db`), cada microservicio es dueño exclusivo de su dominio funcional y administra sus propias entidades a través de su API (coherente con C2 y los endpoints definidos en la Sección 7):
+
+| Microservicio | Entidades que administra | Responsabilidad principal |
+| :--- | :--- | :--- |
+| **`pedidos-service`** | • `PEDIDO`<br>• `DIRECCION` *(direcciones de destino de pedidos)*<br>• `HISTORICO_ESTADO_PEDIDO` | Alta, modificación, cancelación, contador de intentos fallidos y token público de seguimiento del pedido. |
+| **`entregas-service`** | • `DEPOSITO`<br>• `DIRECCION` *(direcciones de depósitos)*<br>• `VEHICULO`<br>• `ENTREGA`<br>• `PARADA`<br>• `HISTORICO_ESTADO_ENTREGAS` | Gestión de depósitos y flota, geocodificación, cálculo de rutas, planificación y ejecución de paradas. |
+
+### Reglas de propiedad y referencias entre servicios
+1. **Propiedad de `DIRECCION`:** Aunque la tabla `DIRECCION` sea única en el modelo de datos, cada microservicio gestiona únicamente los registros de su dominio: `entregas-service` crea/actualiza la dirección asociada a un `DEPOSITO`, y `pedidos-service` crea/actualiza la dirección de destino asociada a un `PEDIDO` mediante `PEDIDO.id_Direccion`.
+2. **Referencia `PEDIDO.id_Deposito` → `DEPOSITO.id_Deposito`:** `entregas-service` es dueño de `DEPOSITO`. Al registrar o modificar un pedido, `pedidos-service` guarda `id_Deposito` y valida por API (`GET /depositos/{idDeposito}`) que exista y esté activo.
+3. **Referencia `PEDIDO.id_Direccion` → `DIRECCION.id_Direccion`:** Es una relación interna de `pedidos-service`; el pedido conserva la dirección de destino que devuelve en `PedidoResumenDTO`.
+4. **Referencias `PARADA.nro_Pedido` → `PEDIDO.nro_Pedido` y `PARADA.id_Direccion` → `PEDIDO.id_Direccion`:** `pedidos-service` es dueño de `PEDIDO` y de su dirección destino. Al planificar una entrega (`POST /entregas`), `entregas-service` consulta los pedidos a `pedidos-service` para verificar estado (`PENDIENTE`), depósito común, peso y volumen, y crea cada `PARADA` con las referencias al pedido y a la dirección destino informadas por `PedidoResumenDTO`.
+
+### DTOs de intercambio entre microservicios (`llegoya-commons`)
+- **`DireccionDTO`**: `idDireccion`, `calle`, `altura`, `piso`, `departamento`, `barrio`, `ciudad`, `provincia`, `codigoPostal`, `latitud` (`Double`), `longitud` (`Double`).
+- **`DepositoDTO`** *(Entregas → Pedidos)*: `idDeposito`, `nombre`, `activo`, `direccion` (`DireccionDTO`).
+- **`PedidoResumenDTO`** *(Pedidos → Entregas)*: `nroPedido`, `idDeposito`, `estado`, `peso`, `volumen`, `esFragil`, `direccionDestino` (`DireccionDTO`).

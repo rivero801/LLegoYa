@@ -103,6 +103,15 @@ Al integrar el MR !6 de Commons, conservá las pruebas HTTP de T10 y la comproba
 
 La lista controla qué tráfico reenvía el Gateway. T12 cubre JWT, roles y protección de los servicios. T36 debe publicar solo el puerto del Gateway para el tráfico externo del backend y mantener los puertos de Pedidos y Entregas en la red de Compose. Durante el desarrollo local, el acceso directo a `8081` y `8082` depende de cómo se inicien los servicios y de la red.
 
+## Keycloak local
+
+El realm de desarrollo y las pruebas de los flujos OIDC se ejecutan de forma independiente. Consultá la [guía de Keycloak](infra/keycloak/README.md) para importarlo y verificar los clientes.
+
+## PostgreSQL local
+
+Para iniciar Pedidos o Entregas con persistencia, levantá PostgreSQL y configurá las credenciales del servicio según la [guía de PostgreSQL](infra/postgres/README.md). Las pruebas de contexto del reactor pueden ejecutarse sin PostgreSQL.
+
+
 ## Contribuir
 
 Consultá la [guía de contribución](CONTRIBUTING.md) para trabajar con ramas, revisiones y la definición de terminado.
