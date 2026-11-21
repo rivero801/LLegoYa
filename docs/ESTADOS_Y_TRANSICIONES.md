@@ -46,13 +46,13 @@ stateDiagram-v2
 
 ### 2.3. Tabla de transiciones y reglas de negocio
 
-| Estado origen | Estado destino | Disparador / Endpoint | Reglas de negocio y efectos | Rechazos (HTTP 400 / 409) |
+| Estado origen | Estado destino | Disparador / Endpoint | Reglas de negocio y efectos | Rechazos (HTTP 400 / 409) e Idempotencia |
 | :--- | :--- | :--- | :--- | :--- |
-| *(Inicio)* | `PENDIENTE` | `POST /pedidos` (`OPERADOR_LOGISTICO`) | Crea el pedido con `cant_Intentos_Fallidos = 0` y `token_Seguimiento` único. Abre registro en `HISTORICO_ESTADO_PEDIDO` (`fecha_Fin = null`). | Datos inválidos o `id_Deposito` inexistente/inactivo. |
-| `PENDIENTE` | `EN_RUTA` | `PATCH /pedidos/{id}/inicio-ruta` (Interno: `entregas-service`) | Se ejecuta al iniciar la entrega que contiene al pedido. Cierra intervalo previo y abre registro `EN_RUTA` en `HISTORICO_ESTADO_PEDIDO`. | Pedido no está en `PENDIENTE`. |
-| `EN_RUTA` | `ENTREGADO` | `PATCH /pedidos/{id}/entrega` (Interno: `entregas-service`) | **RN03:** Confirma entrega exitosa. Cierra historial activo y registra `ENTREGADO`. | Pedido no está en `EN_RUTA`. |
-| `EN_RUTA` | `PENDIENTE` | `PATCH /pedidos/{id}/intento-fallido` (Interno: `entregas-service`) | **RN01:** Incrementa de forma idempotente `cant_Intentos_Fallidos` (`+1`). Si el nuevo total es `< 3`, retorna a `PENDIENTE` para futura replanificación. | Pedido no está en `EN_RUTA` o clave idempotente ya procesada. |
-| `EN_RUTA` | `DEVUELTO` | `PATCH /pedidos/{id}/intento-fallido` (Interno: `entregas-service`) | **RN01:** Incrementa de forma idempotente `cant_Intentos_Fallidos` (`+1`). Al llegar a `3`, pasa a estado final `DEVUELTO`. | Pedido ya está `DEVUELTO` o `CANCELADO`. |
+| *(Inicio)* | `PENDIENTE` | `POST /pedidos` (`OPERADOR_LOGISTICO`) | Crea el pedido con `cant_Intentos_Fallidos = 0` y `token_Seguimiento` único. Abre registro en `HISTORICO_ESTADO_PEDIDO` (`fecha_Fin = null`). | Datos inválidos (`400`) o `id_Deposito` inexistente/inactivo (`404`/`422`). |
+| `PENDIENTE` | `EN_RUTA` | `PATCH /pedidos/{id}/inicio-ruta` (Interno: `entregas-service`) | Se ejecuta al iniciar la entrega que contiene al pedido. Cierra intervalo previo y abre registro `EN_RUTA` en `HISTORICO_ESTADO_PEDIDO`. | **Idempotencia:** si ya está `EN_RUTA` en la misma `idEntrega`, devuelve `200 OK` sin duplicar historial.<br>**Rechazo:** pedido en otro estado (`ENTREGADO`, `DEVUELTO`, `CANCELADO`) o asignado a otra entrega (`409 Conflict`). |
+| `EN_RUTA` | `ENTREGADO` | `PATCH /pedidos/{id}/entrega` (Interno: `entregas-service`) | **RN03:** Confirma entrega exitosa. Cierra historial activo y registra `ENTREGADO`. | **Idempotencia:** si ya está `ENTREGADO`, devuelve `200 OK` sin error.<br>**Rechazo:** pedido en otro estado (`409 Conflict`). |
+| `EN_RUTA` | `PENDIENTE` | `PATCH /pedidos/{id}/intento-fallido` (Interno: `entregas-service`) | **RN01:** Incrementa de forma idempotente `cant_Intentos_Fallidos` (`+1`). Si el nuevo total es `< 3`, retorna a `PENDIENTE` para futura replanificación. | **Idempotencia:** si `codParada` ya fue procesada, devuelve `200 OK` con el estado actual sin volver a incrementar `cant_Intentos_Fallidos`.<br>**Rechazo:** pedido no está en `EN_RUTA` para una `codParada` nueva (`409 Conflict`). |
+| `EN_RUTA` | `DEVUELTO` | `PATCH /pedidos/{id}/intento-fallido` (Interno: `entregas-service`) | **RN01:** Incrementa de forma idempotente `cant_Intentos_Fallidos` (`+1`). Al llegar a `3`, pasa a estado final `DEVUELTO`. | **Idempotencia:** si `codParada` ya fue procesada (ej. en el 3.º intento), devuelve `200 OK` con `estado = DEVUELTO` y `cantIntentosFallidos = 3`.<br>**Rechazo:** pedido ya está `DEVUELTO`, `CANCELADO` o `ENTREGADO` ante una `codParada` nueva (`409 Conflict`). |
 | `PENDIENTE` | `CANCELADO` | `PATCH /pedidos/{id}/cancelacion` (`OPERADOR_LOGISTICO`) | Cancela el pedido si está `PENDIENTE` y no asignado a una entrega activa. Registra en `HISTORICO_ESTADO_PEDIDO`. | Pedido en `EN_RUTA`, `ENTREGADO`, `DEVUELTO` o `CANCELADO` (`409 Conflict`). |
 
 ---
@@ -82,8 +82,8 @@ stateDiagram-v2
 | Estado origen | Estado destino | Disparador / Endpoint | Reglas de negocio y efectos | Rechazos (HTTP 400 / 409 / 422) |
 | :--- | :--- | :--- | :--- | :--- |
 | *(Inicio)* | `PLANIFICADO` | `POST /entregas` (`OPERADOR_LOGISTICO`) | **RN02, RN06, RN07:** Valida vehículo `DISPONIBLE`, pedidos `PENDIENTE` del mismo depósito y sin otra entrega activa, peso/volumen `<=` capacidad del vehículo, geocodificación (Nominatim), ruta (OSRM) y clima apto (Open-Meteo). Crea paradas en `PENDIENTE` (`id_Direccion` de destino) y abre `HISTORICO_ESTADO_ENTREGAS` (`fecha_Fin = null`). | Capacidad excedida, depósitos distintos, vehículo no disponible, clima adverso o error de geocodificación. |
-| `PLANIFICADO` | `EN_CURSO` | `PATCH /entregas/{id}/inicio` (`REPARTIDOR`) | Pasa entrega a `EN_CURSO` (`fecha_Inicio`), vehículo a `EN_VIAJE` y notifica a `pedidos-service` (`PATCH /pedidos/{id}/inicio-ruta`) para pasar cada pedido a `EN_RUTA`. | Entrega no está en `PLANIFICADO` o falla llamada a `pedidos-service`. |
-| `EN_CURSO` | `FINALIZADO` | `PATCH /entregas/{id}/cierre` (`OPERADOR_LOGISTICO` / `REPARTIDOR`) | **RN05:** Verifica que **0 paradas** estén `PENDIENTE`. Registra `fecha_Fin`, pasa entrega a `FINALIZADO` y libera vehículo a `DISPONIBLE` (o `EN_MANTENIMIENTO` si se reporta avería). | Existen paradas `PENDIENTE` o la entrega no está `EN_CURSO`. |
+| `PLANIFICADO` | `EN_CURSO` | `PATCH /entregas/{id}/inicio` (`REPARTIDOR`) | Pasa entrega a `EN_CURSO` (`fecha_Inicio`), vehículo a `EN_VIAJE` y notifica a `pedidos-service` (`PATCH /pedidos/{id}/inicio-ruta`) para pasar cada pedido a `EN_RUTA`. | Entrega no está en `PLANIFICADO` (`409`) o falla llamada a `pedidos-service` (`503`). |
+| `EN_CURSO` | `FINALIZADO` | `PATCH /entregas/{id}/cierre` (`OPERADOR_LOGISTICO` / `REPARTIDOR`) | **RN05:** Verifica que **0 paradas** estén `PENDIENTE`. Registra `fecha_Fin`, pasa entrega a `FINALIZADO` y libera vehículo a `DISPONIBLE` (o `EN_MANTENIMIENTO` si se reporta avería). | Existen paradas `PENDIENTE` o la entrega no está `EN_CURSO` (`409`). |
 
 ---
 
