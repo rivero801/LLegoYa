@@ -1,7 +1,12 @@
 package backend.llegoya.pedidos;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+
+import backend.llegoya.commons.exception.GlobalExceptionHandler;
+import backend.llegoya.commons.filter.CorrelationIdFilter;
 
 @SpringBootTest(properties = {
         "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration",
@@ -9,7 +14,15 @@ import org.springframework.boot.test.context.SpringBootTest;
 })
 class PedidosServiceApplicationTests {
 
+    @Autowired
+    private CorrelationIdFilter correlationIdFilter;
+
+    @Autowired
+    private GlobalExceptionHandler globalExceptionHandler;
+
     @Test
-    void contextLoads() {
+    void contextLoadsConBeansDeCommons() {
+        assertThat(correlationIdFilter).isNotNull();
+        assertThat(globalExceptionHandler).isNotNull();
     }
 }

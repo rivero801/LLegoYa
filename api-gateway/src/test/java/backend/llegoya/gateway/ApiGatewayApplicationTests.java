@@ -9,6 +9,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -22,7 +23,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.util.ClassUtils;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import backend.llegoya.commons.dto.ErrorResponseDTO;
+import backend.llegoya.commons.util.HeaderConstants;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ApiGatewayApplicationTests {
@@ -76,5 +78,20 @@ class ApiGatewayApplicationTests {
             HttpResponse<Void> response = client.send(request, HttpResponse.BodyHandlers.discarding());
             assertThat(response.statusCode()).isBetween(500, 599);
         }
+    }
+
+    @Test
+    void contextLoadsYTiposDeCommonsDisponibles() {
+        ErrorResponseDTO error = ErrorResponseDTO.of(
+                401,
+                "Unauthorized",
+                "NO_AUTENTICADO",
+                "Token ausente",
+                "/pedidos",
+                "corr-gw-1"
+        );
+        org.assertj.core.api.Assertions.assertThat(HeaderConstants.CORRELATION_ID_HEADER)
+                .isEqualTo("X-Correlation-Id");
+        org.assertj.core.api.Assertions.assertThat(error.status()).isEqualTo(401);
     }
 }
