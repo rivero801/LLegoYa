@@ -76,6 +76,10 @@ java -jar api-gateway/target/api-gateway-0.0.1-SNAPSHOT.jar
 
 En Linux, usá `sh mvnw` en lugar de `.\mvnw.cmd`. Pedidos y Entregas publican su documento OpenAPI en `/v3/api-docs` y Swagger UI en `/swagger-ui.html` en sus respectivos puertos.
 
+## Keycloak local
+
+El realm de desarrollo y las pruebas de los flujos OIDC se ejecutan de forma independiente. Consultá la [guía de Keycloak](infra/keycloak/README.md) para importarlo y verificar los clientes.
+
 ## Contribuir
 
 Consultá la [guía de contribución](CONTRIBUTING.md) para trabajar con ramas, revisiones y la definición de terminado.
