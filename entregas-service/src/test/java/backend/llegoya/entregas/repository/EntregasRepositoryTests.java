@@ -69,7 +69,7 @@ class EntregasRepositoryTests {
     private Deposito depositoCentral;
     private Deposito depositoInactivo;
     private Direccion direccionDeposito;
-    private Direccion direccionDestino;
+    private Integer idDireccionDestino;
 
     @BeforeEach
     void setUp() {
@@ -98,9 +98,10 @@ class EntregasRepositoryTests {
                 "Av. Colón", 1250, null, null, "Alberdi", "Córdoba", "Córdoba", "X5000", -31.4125, -64.1982
         ));
 
-        direccionDestino = direccionRepository.save(new Direccion(
+        Direccion direccionDestino = direccionRepository.save(new Direccion(
                 "Bv. San Juan", 650, "3", "B", "Nueva Córdoba", "Córdoba", "Córdoba", "X5000", -31.4201, -64.1888
         ));
+        idDireccionDestino = direccionDestino.getIdDireccion();
 
         depositoCentral = depositoRepository.save(new Deposito("Depósito Central Córdoba", true, direccionDeposito));
         depositoInactivo = depositoRepository.save(new Deposito("Depósito Secundario", false, direccionDeposito));
@@ -154,9 +155,9 @@ class EntregasRepositoryTests {
         historicoEstadoEntregaRepository.save(h1);
 
         // Crear paradas en desorden intencional (orden 3, luego 1, luego 2)
-        Parada p3 = new Parada(entrega, 103L, direccionDestino, estadoParadaPendiente, 3);
-        Parada p1 = new Parada(entrega, 101L, direccionDestino, estadoParadaPendiente, 1);
-        Parada p2 = new Parada(entrega, 102L, direccionDestino, estadoParadaPendiente, 2);
+        Parada p3 = new Parada(entrega, 103, idDireccionDestino, estadoParadaPendiente, 3);
+        Parada p1 = new Parada(entrega, 101, idDireccionDestino, estadoParadaPendiente, 1);
+        Parada p2 = new Parada(entrega, 102, idDireccionDestino, estadoParadaPendiente, 2);
 
         paradaRepository.save(p3);
         paradaRepository.save(p1);
@@ -171,11 +172,11 @@ class EntregasRepositoryTests {
         List<Parada> paradasOrdenadas = paradaRepository.findByEntrega_IdEntregaOrderByOrdenAsc(entrega.getIdEntrega());
         assertEquals(3, paradasOrdenadas.size());
         assertEquals(1, paradasOrdenadas.get(0).getOrden());
-        assertEquals(101L, paradasOrdenadas.get(0).getNroPedido());
+        assertEquals(101, paradasOrdenadas.get(0).getNroPedido());
         assertEquals(2, paradasOrdenadas.get(1).getOrden());
-        assertEquals(102L, paradasOrdenadas.get(1).getNroPedido());
+        assertEquals(102, paradasOrdenadas.get(1).getNroPedido());
         assertEquals(3, paradasOrdenadas.get(2).getOrden());
-        assertEquals(103L, paradasOrdenadas.get(2).getNroPedido());
+        assertEquals(103, paradasOrdenadas.get(2).getNroPedido());
     }
 
     @Test
@@ -189,15 +190,15 @@ class EntregasRepositoryTests {
                 new HistoricoEstadoEntrega(entrega1, estadoEntregaPlanificado, LocalDateTime.now(), null)
         );
         Parada paradaIntento1 = paradaRepository.save(
-                new Parada(entrega1, 500L, direccionDestino, estadoParadaPendiente, 1)
+                new Parada(entrega1, 500, idDireccionDestino, estadoParadaPendiente, 1)
         );
 
         // RN07: Debe detectar que pedido 500 ya está comprometido en entrega activa
-        assertTrue(paradaRepository.existsByNroPedidoInEntregaActiva(500L));
-        assertEquals(1, paradaRepository.findParadasActivasByNroPedido(500L).size());
+        assertTrue(paradaRepository.existsByNroPedidoInEntregaActiva(500));
+        assertEquals(1, paradaRepository.findParadasActivasByNroPedido(500).size());
 
         // Para un pedido no asignado debe dar false
-        assertFalse(paradaRepository.existsByNroPedidoInEntregaActiva(999999L));
+        assertFalse(paradaRepository.existsByNroPedidoInEntregaActiva(999999));
 
         // 2. Finalizar Entrega 1 (simular intento fallido y cierre de entrega)
         h1.setFechaFin(LocalDateTime.now());
@@ -209,7 +210,7 @@ class EntregasRepositoryTests {
         paradaRepository.save(paradaIntento1);
 
         // Ahora la entrega 1 ya no está activa, por lo que el pedido 500 queda liberado
-        assertFalse(paradaRepository.existsByNroPedidoInEntregaActiva(500L));
+        assertFalse(paradaRepository.existsByNroPedidoInEntregaActiva(500));
 
         // 3. Crear Entrega 2 y replanificar pedido 500 (segundo intento)
         Entrega entrega2 = entregaRepository.save(new Entrega(vehiculo, LocalDateTime.now(), null));
@@ -217,14 +218,14 @@ class EntregasRepositoryTests {
                 new HistoricoEstadoEntrega(entrega2, estadoEntregaEnCurso, LocalDateTime.now(), null)
         );
         Parada paradaIntento2 = paradaRepository.save(
-                new Parada(entrega2, 500L, direccionDestino, estadoParadaPendiente, 1)
+                new Parada(entrega2, 500, idDireccionDestino, estadoParadaPendiente, 1)
         );
 
         // Ahora el pedido 500 vuelve a estar comprometido en una entrega activa (EN_CURSO)
-        assertTrue(paradaRepository.existsByNroPedidoInEntregaActiva(500L));
+        assertTrue(paradaRepository.existsByNroPedidoInEntregaActiva(500));
 
         // Verificar que ambas paradas históricas existen (Relación Pedido 1:N Parada histórica sin restricción UNIQUE)
-        List<Parada> historialPedido500 = paradaRepository.findByNroPedido(500L);
+        List<Parada> historialPedido500 = paradaRepository.findByNroPedido(500);
         assertEquals(2, historialPedido500.size());
         assertTrue(historialPedido500.stream().anyMatch(p -> p.getEstado().getNombre().equals("FALLIDA")));
         assertTrue(historialPedido500.stream().anyMatch(p -> p.getEstado().getNombre().equals("PENDIENTE")));
