@@ -32,6 +32,11 @@ build/
 ### VS Code ###
 .vscode/
 
+
+# Variables locales de Keycloak
+/infra/keycloak/.env.local
+
 # Secretos locales de PostgreSQL
 /infra/postgres/.env
 /infra/postgres/.env.local
+
