@@ -19,10 +19,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties = {
-        "ENTREGAS_APP_PASSWORD=${ENTREGAS_APP_PASSWORD:entregas_app}",
-        "ENTREGAS_MIGRATOR_PASSWORD=${ENTREGAS_MIGRATOR_PASSWORD:entregas_migrator}"
-})
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Transactional
 @EnabledIf("isPostgresRunning")
 class EntregasRepositoryTests {
