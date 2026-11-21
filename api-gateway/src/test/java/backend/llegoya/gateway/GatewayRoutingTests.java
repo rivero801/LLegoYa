@@ -2,7 +2,6 @@ package backend.llegoya.gateway;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -23,22 +22,16 @@ import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@ActiveProfiles("routing-test")
 @Execution(ExecutionMode.SAME_THREAD)
 class GatewayRoutingTests {
-
-    private static final String PEDIDOS_PATH = "/api/pedidos/prueba";
-    private static final String ENTREGAS_PATH = "/api/entregas/prueba";
 
     private static final Queue<ReceivedRequest> PEDIDOS_REQUESTS = new ConcurrentLinkedQueue<>();
     private static final Queue<ReceivedRequest> ENTREGAS_REQUESTS = new ConcurrentLinkedQueue<>();
@@ -46,7 +39,6 @@ class GatewayRoutingTests {
 
     private static HttpServer pedidos;
     private static HttpServer entregas;
-    private static Socket unavailableDestination;
     private static HttpClient client;
 
     @LocalServerPort
@@ -55,9 +47,6 @@ class GatewayRoutingTests {
     @BeforeAll
     static void startDestinations() throws IOException {
         client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
-        unavailableDestination = new Socket();
-        // Reserve a port without listening so that the connection is refused.
-        unavailableDestination.bind(new InetSocketAddress("127.0.0.1", 0));
         pedidos = startStub(PEDIDOS_REQUESTS, 201, "pedidos");
         entregas = startStub(ENTREGAS_REQUESTS, 200, "entregas");
     }
@@ -66,7 +55,6 @@ class GatewayRoutingTests {
     static void destinationUrls(DynamicPropertyRegistry registry) {
         registry.add("PEDIDOS_BASE_URL", () -> baseUrl(pedidos.getAddress().getPort()));
         registry.add("ENTREGAS_BASE_URL", () -> baseUrl(entregas.getAddress().getPort()));
-        registry.add("test.unavailable-base-url", () -> baseUrl(unavailableDestination.getLocalPort()));
     }
 
     @BeforeEach
@@ -84,60 +72,97 @@ class GatewayRoutingTests {
         if (entregas != null) {
             entregas.stop(0);
         }
-        if (unavailableDestination != null) {
-            unavailableDestination.close();
-        }
         if (client != null) {
             client.close();
         }
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {PEDIDOS_PATH, "/pedidos"})
-    void forwardsPedidosMethodPathQueryAndBodyOnlyToPedidos(String path) throws Exception {
-        String query = "filtro=a%20b&tag=uno&tag=dos";
-        String body = """
-                {"mensaje":"envío de prueba"}
-                """;
+    @CsvSource({
+        "POST, /pedidos",
+        "GET, /pedidos",
+        "GET, /pedidos/123",
+        "PUT, /pedidos/123",
+        "PATCH, /pedidos/123/cancelacion",
+        "GET, /pedidos/123/historial-estados",
+        "GET, /seguimiento/token-publico"
+    })
+    void forwardsOnlyToPedidos(String method, String path) throws Exception {
+        ReceivedRequest expected = sampleRequest(method, path);
 
-        HttpResponse<String> response = send("POST", path + "?" + query, body);
+        HttpResponse<String> response = send(method, path + "?" + expected.query(), expected.body());
 
         assertThat(response.statusCode()).isEqualTo(201);
         assertThat(response.body()).isEqualTo("pedidos");
-        assertThat(PEDIDOS_REQUESTS).containsExactly(new ReceivedRequest("POST", path, query, body));
+        assertThat(PEDIDOS_REQUESTS).containsExactly(expected);
         assertThat(ENTREGAS_REQUESTS).isEmpty();
     }
 
     @ParameterizedTest
-    @CsvSource({"GET, " + ENTREGAS_PATH, "POST, /entregas"})
-    void forwardsEntregasOnlyToEntregas(String method, String path) throws Exception {
-        HttpResponse<String> response = send(method, path + "?pagina=2", "");
+    @CsvSource({
+        "POST, /depositos",
+        "GET, /depositos",
+        "GET, /depositos/4",
+        "PUT, /depositos/4",
+        "PATCH, /depositos/4/baja",
+        "POST, /vehiculos",
+        "GET, /vehiculos",
+        "GET, /vehiculos/AE123BC",
+        "PUT, /vehiculos/AE123BC",
+        "PATCH, /vehiculos/AE123BC/disponibilidad",
+        "PATCH, /vehiculos/AE123BC/baja",
+        "POST, /entregas",
+        "GET, /entregas",
+        "GET, /entregas/70",
+        "GET, /entregas/70/ruta",
+        "PATCH, /entregas/70/inicio",
+        "GET, /entregas/70/paradas",
+        "GET, /paradas/501",
+        "PATCH, /paradas/501/entrega",
+        "PATCH, /paradas/501/fallo",
+        "PATCH, /entregas/70/cierre"
+    })
+    void forwardsOnlyToEntregas(String method, String path) throws Exception {
+        ReceivedRequest expected = sampleRequest(method, path);
+
+        HttpResponse<String> response = send(method, path + "?" + expected.query(), expected.body());
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body()).isEqualTo("entregas");
-        assertThat(ENTREGAS_REQUESTS).containsExactly(new ReceivedRequest(method, path, "pagina=2", ""));
+        assertThat(ENTREGAS_REQUESTS).containsExactly(expected);
         assertThat(PEDIDOS_REQUESTS).isEmpty();
     }
 
     @ParameterizedTest
     @CsvSource({
-        "GET, /inexistente",
-        "POST, /api/pedidos/inexistente",
         "PATCH, /pedidos/123/inicio-ruta",
         "PATCH, /pedidos/123/entrega",
         "PATCH, /pedidos/123/intento-fallido",
-        "GET, /api/pedidos/prueba",
-        "POST, /api/entregas/prueba",
-        "POST, /api/pedidos/prueba/",
-        "POST, /api/pedidos/prueba/interno",
-        "GET, /api/entregas/interno",
+        "GET, '/pedidos?ids=101,102'",
+        "GET, /pedidos?ids=",
+        "GET, /pedidos?ids",
+        "GET, /pedidos?pagina=2&ids=101&ids=102",
+        "GET, /pedidos?%69ds=101",
+        "GET, /inexistente",
+        "POST, /api/pedidos",
+        "POST, /api/entregas",
+        "POST, /api/pedidos/prueba",
+        "GET, /api/entregas/prueba",
+        "POST, /api/pedidos/prueba-sin-destino",
+        "POST, /pedidos/123",
+        "POST, /pedidos/",
+        "GET, /pedidos/123/historial-estados/interno",
+        "DELETE, /pedidos/123",
+        "GET, /entregas/70/inicio",
+        "PATCH, /entregas/70/paradas",
+        "GET, /depositos/4/interno",
         "POST, /api/pedidos-interno/prueba",
         "GET, /v3/api-docs",
         "GET, /swagger-ui.html",
         "GET, /actuator/gateway/routes",
-        "POST, /api/pedidos/v3/api-docs",
-        "GET, /api/entregas/swagger-ui/index.html",
-        "GET, /api/entregas/actuator/health"
+        "GET, /pedidos/v3/api-docs",
+        "GET, /entregas/swagger-ui/index.html",
+        "GET, /entregas/actuator/health"
     })
     void rejectsUnlistedRequestsWithoutForwarding(String method, String path) throws Exception {
         assertThat(send(method, path, "").statusCode()).isEqualTo(404);
@@ -145,23 +170,21 @@ class GatewayRoutingTests {
         assertThat(ENTREGAS_REQUESTS).isEmpty();
     }
 
-    @Test
-    void returnsServerErrorWhenDestinationRefusesConnection() throws Exception {
-        HttpResponse<String> response = send("POST", "/api/pedidos/prueba-sin-destino", "");
-
-        assertThat(response.statusCode()).isBetween(500, 599);
-        assertThat(PEDIDOS_REQUESTS).isEmpty();
-        assertThat(ENTREGAS_REQUESTS).isEmpty();
-        assertThat(send("GET", ENTREGAS_PATH, "").body()).isEqualTo("entregas");
+    private static ReceivedRequest sampleRequest(String method, String path) {
+        String query = "filtro=a%20b&tag=uno&tag=dos";
+        String body = method.equals("GET") ? "" : """
+                {"mensaje":"envío de prueba"}
+                """;
+        return new ReceivedRequest(method, path, query, body);
     }
 
     @Test
     void returnsGatewayTimeoutWhenDestinationDoesNotRespond() throws Exception {
         try {
-            HttpResponse<String> response = send("POST", PEDIDOS_PATH + "?delay=true", "");
+            HttpResponse<String> response = send("POST", "/pedidos?delay=true", "");
 
             assertThat(response.statusCode()).isEqualTo(504);
-            assertThat(PEDIDOS_REQUESTS).containsExactly(new ReceivedRequest("POST", PEDIDOS_PATH, "delay=true", ""));
+            assertThat(PEDIDOS_REQUESTS).containsExactly(new ReceivedRequest("POST", "/pedidos", "delay=true", ""));
             assertThat(ENTREGAS_REQUESTS).isEmpty();
         } finally {
             RELEASE_SLOW_RESPONSE.countDown();

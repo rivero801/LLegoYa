@@ -78,30 +78,51 @@ En Linux, usá `sh mvnw` en lugar de `.\mvnw.cmd`. Pedidos y Entregas publican s
 
 ## API Gateway
 
-El Gateway WebFlux arranca en el puerto `8080` sin iniciar Pedidos, Entregas ni Keycloak. Toda solicitud a una ruta sin definir recibe HTTP `404` desde el Gateway.
+El Gateway usa WebFlux y Netty. Arranca en `127.0.0.1:8080` sin Pedidos, Entregas ni Keycloak. Las rutas del `application.yml` principal conservan los paths de [T04](docs/MATRIZ_Y_SEGURIDAD.md) sin agregar un prefijo `/api`. El Gateway compara el método y el path, y reenvía el path, la query y el cuerpo al servicio indicado.
 
-T04 ya definió los contratos REST en `docs/CONTRATOS_INTERNOS.md` y `docs/MATRIZ_Y_SEGURIDAD.md`. En el `main` auditado (`758cf46`), Pedidos y Entregas todavía carecen de controladores de negocio. La configuración de producción mantiene `routes: []` y el descubrimiento automático desactivado. Para habilitar el reenvío real, primero deben existir los controladores y el equipo debe acordar el prefijo externo definitivo. Cada operación se declarará por destino, método HTTP y path permitido. Swagger, OpenAPI, Actuator y los comandos internos de Pedidos quedan fuera de la lista.
+| Destino | Recurso | Método | Paths |
+|---|---|---|---|
+| Pedidos | Pedidos | `GET` | `/pedidos` (sin `ids`), `/pedidos/{id}`, `/pedidos/{id}/historial-estados` |
+| Pedidos | Pedidos | `POST` | `/pedidos` |
+| Pedidos | Pedidos | `PUT` | `/pedidos/{id}` |
+| Pedidos | Pedidos | `PATCH` | `/pedidos/{id}/cancelacion` |
+| Pedidos | Seguimiento | `GET` | `/seguimiento/{token}` |
+| Entregas | Depósitos | `GET` | `/depositos`, `/depositos/{idDeposito}` |
+| Entregas | Depósitos | `POST` | `/depositos` |
+| Entregas | Depósitos | `PUT` | `/depositos/{idDeposito}` |
+| Entregas | Depósitos | `PATCH` | `/depositos/{idDeposito}/baja` |
+| Entregas | Vehículos | `GET` | `/vehiculos`, `/vehiculos/{matricula}` |
+| Entregas | Vehículos | `POST` | `/vehiculos` |
+| Entregas | Vehículos | `PUT` | `/vehiculos/{matricula}` |
+| Entregas | Vehículos | `PATCH` | `/vehiculos/{matricula}/disponibilidad`, `/vehiculos/{matricula}/baja` |
+| Entregas | Entregas | `GET` | `/entregas`, `/entregas/{id}`, `/entregas/{id}/ruta`, `/entregas/{id}/paradas` |
+| Entregas | Entregas | `POST` | `/entregas` |
+| Entregas | Entregas | `PATCH` | `/entregas/{id}/inicio`, `/entregas/{id}/cierre` |
+| Entregas | Paradas | `GET` | `/paradas/{id}` |
+| Entregas | Paradas | `PATCH` | `/paradas/{id}/entrega`, `/paradas/{id}/fallo` |
 
-| Variable | Destino local por defecto | Ejemplo en Docker Compose |
+Los comandos `PATCH /pedidos/{id}/inicio-ruta`, `PATCH /pedidos/{id}/entrega` y `PATCH /pedidos/{id}/intento-fallido` quedan reservados a la comunicación directa entre servicios. `GET /pedidos?ids=...` pertenece al [contrato de consulta interna por lote](docs/CONTRATOS_INTERNOS.md#22-consulta-de-pedidos-por-lote-entregas-service--pedidos-service). El Gateway devuelve `404` si ese parámetro está presente y permite el listado externo sin `ids`. También devuelve `404` para combinaciones de método y path fuera de la tabla, incluidas las rutas de Swagger, OpenAPI y Actuator. El descubrimiento de rutas está desactivado.
+
+| Variable | Destino local por defecto | Ejemplo para la red de Compose |
 |---|---|---|
 | `PEDIDOS_BASE_URL` | `http://127.0.0.1:8081` | `http://pedidos-service:8081` |
 | `ENTREGAS_BASE_URL` | `http://127.0.0.1:8082` | `http://entregas-service:8082` |
 
-Al definir una ruta de Pedidos o Entregas, su URI debe referenciar respectivamente `llegoya.gateway.pedidos-base-url` y `llegoya.gateway.entregas-base-url`. El tiempo máximo de conexión es de 1000 ms y el de espera de respuesta es de 5 segundos. El vencimiento de la espera de respuesta devuelve HTTP `504`. Una conexión rechazada se informa con un `5xx`.
+El tiempo máximo de conexión es de 1000 ms y el de espera de respuesta es de 5 segundos. El vencimiento de la espera devuelve HTTP `504`. Una conexión rechazada devuelve un `5xx`.
 
-Para verificar el Gateway y generar su JAR desde la raíz:
+Para probar el Gateway y empaquetar el reactor desde la raíz:
 
 ```powershell
 .\mvnw.cmd -pl api-gateway -am test
-.\mvnw.cmd -pl api-gateway -am package
+.\mvnw.cmd clean verify
 java -jar api-gateway/target/api-gateway-0.0.1-SNAPSHOT.jar
 ```
 
-Las pruebas del Gateway usan dos servidores HTTP simulados en puertos dinámicos. El perfil `routing-test` habilita rutas de prueba, incluidas `POST /pedidos` y `POST /entregas` de T04, para comprobar el reenvío. Con ese mismo perfil se comprueba que los tres `PATCH` internos de Pedidos devuelven `404` sin contactar a ningún simulador. El perfil se carga desde `src/test/resources` y queda fuera del JAR.
+Las pruebas HTTP cargan las rutas del `application.yml` principal. Sustituyen únicamente las URL de destino por las de simuladores locales o por un puerto sin servicio para verificar el fallo de conexión. Cubren todas las operaciones de la tabla, el reenvío del método, path, query y cuerpo, las exclusiones sin reenvío y el timeout. Pedidos y Entregas todavía carecen de controladores de negocio en `main`, por lo que falta validar el funcionamiento de esas operaciones con los servicios reales.
 
-Al integrar el MR !6 de Commons, conservá las pruebas HTTP de T10 y la comprobación de disponibilidad de los tipos de Commons. Esa comprobación puede quedar en una clase de prueba aparte para evitar duplicar las pruebas de arranque. Verificá que el Gateway siga arrancando en Netty y que Spring MVC quede fuera de su classpath.
+T12 debe incorporar la validación JWT y la autorización por usuario y rol conforme a T04. Hasta entonces, el Gateway reenvía las rutas de la tabla sin aplicar esos permisos. Mantené este entorno en desarrollo local, fuera de Internet. T36 debe definir el enlace del Gateway en el contenedor y publicar únicamente su puerto para el tráfico externo, con Pedidos y Entregas en la red interna de Compose.
 
-La lista controla qué tráfico reenvía el Gateway. T12 cubre JWT, roles y protección de los servicios. T36 debe publicar solo el puerto del Gateway para el tráfico externo del backend y mantener los puertos de Pedidos y Entregas en la red de Compose. Durante el desarrollo local, el acceso directo a `8081` y `8082` depende de cómo se inicien los servicios y de la red.
+Al integrar el MR !6 de Commons, conservá las pruebas HTTP de T10 y la comprobación de disponibilidad de los tipos de Commons. Verificá que el Gateway siga usando Netty y que Spring MVC quede fuera de su classpath.
 
 ## Keycloak local
 
