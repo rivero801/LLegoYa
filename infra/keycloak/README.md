@@ -25,7 +25,7 @@ La imagen oficial fija Keycloak 26.8.2 por digest. El servidor escucha en loopba
 
 ## Realm y cuentas de prueba
 
-En la consola de administración, elegí el realm `llegoya`. En **Realm roles**, comprobá los tres roles de aplicación. En **Users → Add user**, creá las cuentas habilitadas de la tabla. Usá datos ficticios si el formulario requiere nombre o correo. En **Credentials**, asigná una contraseña local temporal y cambiala en el primer login. En **Role mapping**, asigná solamente el rol funcional indicado. Los roles incorporados de Keycloak pueden aparecer en la consola, pero los clientes están limitados a los roles de aplicación que necesitan. Revisá que las cuentas carezcan de roles de `realm-management`.
+En la consola de administración, elegí el realm `llegoya`. En **Realm roles**, comprobá los tres roles funcionales y el rol técnico `INTERNAL_SERVICE`. En **Users → Add user**, creá las cuentas habilitadas de la tabla. Usá datos ficticios si el formulario requiere nombre o correo. En **Credentials**, asigná una contraseña local temporal y cambiala en el primer login. En **Role mapping**, asigná solamente el rol funcional indicado. Los roles incorporados de Keycloak pueden aparecer en la consola, pero los clientes están limitados a los roles de aplicación que necesitan. Revisá que las cuentas carezcan de roles de `realm-management`.
 
 | Usuario | Rol funcional |
 |---|---|
@@ -36,8 +36,8 @@ En la consola de administración, elegí el realm `llegoya`. En **Realm roles**,
 En **Clients**, verificá lo siguiente:
 
 - **`llegoya-web`** es público. Tiene Standard Flow y PKCE `S256` obligatorio, callback exacto `http://127.0.0.1:8090/callback` y origen web exacto `http://127.0.0.1:8090`. Los mappers agregan `llegoya-api` y el rol funcional al access token. Implicit, Direct Access Grants, service account y Full Scope Allowed están desactivados.
-- **`llegoya-interno`** es confidencial. Tiene service account para Client Credentials y audiencia `llegoya-api-interna`. Standard Flow, Implicit, Direct Access Grants y Full Scope Allowed están desactivados. En **Service account roles**, verificá la ausencia de roles funcionales y administrativos incluso entre las asignaciones heredadas.
-- En **Credentials** de `llegoya-interno`, obtené el secreto generado por Keycloak para tu instalación. El JSON omite el secreto y Keycloak lo genera al crear el cliente. Si necesitás reemplazarlo, regeneralo desde esa pestaña y actualizá la copia de tu gestor local.
+- **`llegoya-interno`** (Entregas) y **`llegoya-pedidos`** (Pedidos) son confidenciales. Sus cuentas de servicio usan Client Credentials con audiencia `llegoya-api-interna`. Standard Flow, Implicit, Direct Access Grants y Full Scope Allowed están desactivados. El export asigna `INTERNAL_SERVICE` a cada cuenta y a su alcance. En **Service account roles**, verificá que las cuentas carezcan de roles funcionales y administrativos, incluidas las asignaciones heredadas.
+- En **Credentials**, obtené por separado los secretos generados para `llegoya-interno` y `llegoya-pedidos`. El JSON omite ambos valores. Si necesitás rotar uno, actualizalo en Keycloak y en la configuración del servicio correspondiente.
 
 ## Verificación OIDC
 
@@ -57,12 +57,30 @@ Para obtener el token de servicio, ingresá el secreto mediante un prompt enmasc
 ```powershell
 $localSecret = Read-Host 'Secreto local de llegoya-interno' -AsSecureString
 try {
-    ([System.Net.NetworkCredential]::new('', $localSecret)).Password | node verify-oidc.mjs service
+    ([System.Net.NetworkCredential]::new('', $localSecret)).Password | node verify-oidc.mjs service llegoya-interno
 } finally {
     $localSecret.Dispose()
     Remove-Variable localSecret
 }
 ```
+
+Repetí la prueba con el secreto de `llegoya-pedidos` y el comando `node verify-oidc.mjs service llegoya-pedidos`. Ambos tokens deben contener exclusivamente el rol de realm `INTERNAL_SERVICE`.
+
+## Actualizar un realm existente de T11
+
+El arranque con `--import-realm` conserva el realm existente. Para aplicar T12, obtené un token administrativo de corta duración con permiso para gestionar clientes, usuarios y roles del realm `llegoya`. Pasalo por stdin al script. El script crea el rol y el cliente faltantes, ajusta la configuración técnica y agrega las asignaciones necesarias. Conserva el secreto del cliente existente, los usuarios y el cliente web. Si detecta roles funcionales o administrativos en una cuenta técnica, informa la condición para que se revise su asignación.
+
+```powershell
+$token = Read-Host 'Token administrativo de corta duración' -AsSecureString
+try {
+    ([System.Net.NetworkCredential]::new('', $token)).Password | node provision-t12.mjs
+} finally {
+    $token.Dispose()
+    Remove-Variable token
+}
+```
+
+Podés repetir el procedimiento con el mismo estado. A continuación, verificá discovery, los dos clientes técnicos y el login web. `LLEGOYA_OIDC_ISSUER` permite señalar una instancia descartable o un servidor HTTPS. Usá HTTP solo por loopback. En producción, T36 define el origen canónico y la conectividad interna.
 
 ## Comprobar la JVM y repetir la importación
 
@@ -84,7 +102,7 @@ node verify-oidc.mjs discovery
 docker compose --env-file .env.local -p llegoya-t11-import-01 stop
 ```
 
-En la consola comprobá que existen los roles y clientes, que las cuentas de prueba todavía no fueron creadas y que el cliente confidencial tiene un secreto de la instancia nueva. Recreá las cuentas si necesitás repetir los flujos. Los dos volúmenes conservan sus datos.
+En la consola comprobá que existen los roles y clientes, que las cuentas de prueba todavía no fueron creadas y que cada cliente confidencial tiene su propio secreto de la instancia nueva. Recreá las cuentas si necesitás repetir los flujos. Los dos volúmenes conservan sus datos.
 
 ## Resultados de la validación local
 
@@ -93,8 +111,8 @@ El 20 de noviembre de 2026 comprobamos el arranque de Keycloak 26.8.2 y la impor
 - Authorization Code con PKCE S256 pasó para los tres roles mediante la automatización del formulario y el callback local. Se verificaron la firma, la audiencia `llegoya-api` y el rol esperado. El canje sin `code_verifier` fue rechazado.
 - Client Credentials pasó en ambos volúmenes con la audiencia `llegoya-api-interna`. Un secreto incorrecto fue rechazado y la cuenta de servicio carecía de roles funcionales y administrativos. Cada importación generó un secreto propio.
 
-## Contrato para T12 y T36
+## Contrato JWT
 
-El issuer local es `http://127.0.0.1:8083/realms/llegoya`. Usá el access token como bearer token. La audiencia funcional es `llegoya-api` y la técnica provisional es `llegoya-api-interna`. `azp` identifica al cliente que obtuvo el token y `realm_access.roles` contiene los roles funcionales del usuario. T12 debe validar la firma, issuer, audiencia, vigencia y autorización correspondiente en los receptores. T12 y T36 deberán revisar el hostname canónico, la audiencia por servicio, las identidades de servicio y el acceso a JWKS desde la red de Compose.
+El issuer local es `http://127.0.0.1:8083/realms/llegoya`. El access token contiene `typ=Bearer`, `azp` con el cliente autorizado, `aud` con la audiencia y `realm_access.roles` con los roles del perfil. La vigencia efectiva se configura en **Realm settings → Tokens** y puede tener un ajuste por cliente. `verify-oidc.mjs` informa la vigencia restante observada. Los clientes técnicos solicitan otro access token al entrar en la ventana de vencimiento del proveedor OAuth2.
 
-[Importación de realms](https://www.keycloak.org/server/importExport) · [Aviso de seguridad de la JVM](https://www.keycloak.org/2026/11/java4shell-vulnerability-cve-2026-114938).
+[Implementación T12](../../docs/SEGURIDAD_JWT_T12.md) · [Importación de realms](https://www.keycloak.org/server/importExport) · [Aviso de seguridad de la JVM](https://www.keycloak.org/2026/11/java4shell-vulnerability-cve-2026-114938).
