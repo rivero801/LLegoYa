@@ -19,7 +19,7 @@ public interface ParadaRepository extends JpaRepository<Parada, Integer> {
     /**
      * Consulta histórica de paradas asociadas a un pedido determinado.
      */
-    List<Parada> findByNroPedido(Long nroPedido);
+    List<Parada> findByNroPedido(Integer nroPedido);
 
     /**
      * Consulta para verificar si un nroPedido ya está asociado a una parada perteneciente
@@ -34,7 +34,7 @@ public interface ParadaRepository extends JpaRepository<Parada, Integer> {
           AND h.fechaFin IS NULL
           AND UPPER(h.estado.nombre) IN ('PLANIFICADO', 'EN_CURSO')
     """)
-    boolean existsByNroPedidoInEntregaActiva(@Param("nroPedido") Long nroPedido);
+    boolean existsByNroPedidoInEntregaActiva(@Param("nroPedido") Integer nroPedido);
 
     /**
      * Retorna las paradas activas asociadas a un pedido (si existieran en entregas PLANIFICADO o EN_CURSO).
@@ -47,7 +47,7 @@ public interface ParadaRepository extends JpaRepository<Parada, Integer> {
           AND h.fechaFin IS NULL
           AND UPPER(h.estado.nombre) IN ('PLANIFICADO', 'EN_CURSO')
     """)
-    List<Parada> findParadasActivasByNroPedido(@Param("nroPedido") Long nroPedido);
+    List<Parada> findParadasActivasByNroPedido(@Param("nroPedido") Integer nroPedido);
 
     /**
      * Cantidad de paradas de una entrega con un estado específico
@@ -63,4 +63,3 @@ public interface ParadaRepository extends JpaRepository<Parada, Integer> {
             @Param("nombreEstado") String nombreEstado
     );
 }
-

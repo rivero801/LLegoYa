@@ -22,14 +22,16 @@ public class Parada {
      * registrar múltiples paradas ante reintentos de entrega.
      */
     @Column(name = "nro_pedido", nullable = false)
-    private Long nroPedido;
+    private Integer nroPedido;
 
     /**
-     * Snapshot de la dirección destino en el momento de la parada.
+     * Referencia lógica a PEDIDO.id_Direccion (pedidos-service).
+     * Identifica la dirección de destino del pedido en el dominio de pedidos.
+     * No posee clave foránea física contra entregas.direccion, ya que dicha
+     * tabla solo gestiona las direcciones de depósitos de entregas-service.
      */
-    @ManyToOne(fetch = FetchType.LAZY, cascade = {CascadeType.PERSIST, CascadeType.MERGE})
-    @JoinColumn(name = "id_direccion", nullable = false)
-    private Direccion direccion;
+    @Column(name = "id_direccion", nullable = false)
+    private Integer idDireccion;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "id_estado", nullable = false)
@@ -41,10 +43,10 @@ public class Parada {
     public Parada() {
     }
 
-    public Parada(Entrega entrega, Long nroPedido, Direccion direccion, Estado estado, Integer orden) {
+    public Parada(Entrega entrega, Integer nroPedido, Integer idDireccion, Estado estado, Integer orden) {
         this.entrega = entrega;
         this.nroPedido = nroPedido;
-        this.direccion = direccion;
+        this.idDireccion = idDireccion;
         this.estado = estado;
         this.orden = orden;
     }
@@ -65,20 +67,20 @@ public class Parada {
         this.entrega = entrega;
     }
 
-    public Long getNroPedido() {
+    public Integer getNroPedido() {
         return nroPedido;
     }
 
-    public void setNroPedido(Long nroPedido) {
+    public void setNroPedido(Integer nroPedido) {
         this.nroPedido = nroPedido;
     }
 
-    public Direccion getDireccion() {
-        return direccion;
+    public Integer getIdDireccion() {
+        return idDireccion;
     }
 
-    public void setDireccion(Direccion direccion) {
-        this.direccion = direccion;
+    public void setIdDireccion(Integer idDireccion) {
+        this.idDireccion = idDireccion;
     }
 
     public Estado getEstado() {
@@ -115,8 +117,8 @@ public class Parada {
         return "Parada{" +
                 "codParada=" + codParada +
                 ", nroPedido=" + nroPedido +
+                ", idDireccion=" + idDireccion +
                 ", orden=" + orden +
                 '}';
     }
 }
-
