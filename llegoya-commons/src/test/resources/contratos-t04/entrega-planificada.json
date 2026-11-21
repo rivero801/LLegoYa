@@ -1,0 +1,47 @@
+{
+  "idEntrega": 70,
+  "idDeposito": 4,
+  "codMatricula": "AE123BC",
+  "estado": "PLANIFICADO",
+  "fechaPlanificacion": "2026-11-20T14:10:00Z",
+  "paradas": [
+    {
+      "codParada": 501,
+      "nroPedido": 102,
+      "orden": 1,
+      "estado": "PENDIENTE",
+      "direccionDestino": {
+        "idDireccion": 89,
+        "calle": "Bv. San Juan",
+        "altura": 650,
+        "piso": "3",
+        "departamento": "B",
+        "barrio": "Nueva Córdoba",
+        "ciudad": "Córdoba",
+        "provincia": "Córdoba",
+        "codigoPostal": "X5000",
+        "latitud": -31.4201,
+        "longitud": -64.1888
+      }
+    },
+    {
+      "codParada": 502,
+      "nroPedido": 101,
+      "orden": 2,
+      "estado": "PENDIENTE",
+      "direccionDestino": {
+        "idDireccion": 88,
+        "calle": "Av. Rafael Núñez",
+        "altura": 4320,
+        "piso": null,
+        "departamento": null,
+        "barrio": "Cerro de las Rosas",
+        "ciudad": "Córdoba",
+        "provincia": "Córdoba",
+        "codigoPostal": "X5009",
+        "latitud": -31.3662,
+        "longitud": -64.2345
+      }
+    }
+  ]
+}
