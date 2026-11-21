@@ -1,24 +1,13 @@
 package backend.llegoya.entregas;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.boot.test.context.SpringBootTest;
 
-import java.net.InetSocketAddress;
-import java.net.Socket;
-
-@SpringBootTest
-@EnabledIf("isPostgresRunning")
+@SpringBootTest(properties = {
+        "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration",
+        "spring.flyway.enabled=false"
+})
 class EntregasServiceApplicationTests {
-
-    static boolean isPostgresRunning() {
-        try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress("localhost", 5432), 500);
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
-    }
 
     @Test
     void contextLoads() {
