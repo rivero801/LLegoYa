@@ -19,7 +19,8 @@ Si bien la persistencia reside en una única base de datos (`llegoya_db`), cada 
 | Invocador | Receptor | Operación | Endpoint |
 | :--- | :--- | :--- | :--- |
 | `pedidos-service` | `entregas-service` | Validar depósito al crear/editar pedido | `GET /depositos/{idDeposito}` |
-| `entregas-service` | `pedidos-service` | Consultar pedidos (unitario o lote) para planificar | `GET /pedidos/{id}` / `GET /pedidos?ids={lista}` |
+| `entregas-service` | `pedidos-service` | Consultar lote de pedidos para planificar | `GET /pedidos?ids={lista}` |
+| `entregas-service` | `pedidos-service` | Consultar pedido individual (soporte / detalle) | `GET /pedidos/{id}` |
 | `entregas-service` | `pedidos-service` | Notificar inicio de ruta de pedido | `PATCH /pedidos/{id}/inicio-ruta` |
 | `entregas-service` | `pedidos-service` | Confirmar entrega exitosa de pedido | `PATCH /pedidos/{id}/entrega` |
 | `entregas-service` | `pedidos-service` | Registrar intento fallido de pedido | `PATCH /pedidos/{id}/intento-fallido` |
@@ -30,7 +31,10 @@ Ubicados en el paquete `backend.llegoya.commons.dto`:
   - `DireccionDTO` (`idDireccion`, `calle`, `altura`, `piso`, `departamento`, `barrio`, `ciudad`, `provincia`, `codigoPostal`, `latitud`, `longitud`)
   - `DepositoDTO` (`idDeposito`, `nombre`, `activo`, `direccion`)
   - `PedidoResumenDTO` (`nroPedido`, `idDeposito`, `estado`, `peso`, `volumen`, `esFragil`, `direccionDestino`)
-- **Comandos y respuestas internas (T04):**
+- **Planificación y comandos internos (T04):**
+  - `PlanificarEntregaRequestDTO` (`idDeposito`, `codMatricula`, `pedidosIds`)
+  - `ParadaPlanificadaDTO` (`codParada`, `nroPedido`, `orden`, `estado`, `direccionDestino`)
+  - `EntregaPlanificadaResponseDTO` (`idEntrega`, `idDeposito`, `codMatricula`, `estado`, `fechaPlanificacion`, `paradas`)
   - `InicioRutaRequestDTO` (`idEntrega`, `codParada`)
   - `ConfirmarEntregaRequestDTO` (`idEntrega`, `codParada`, `fechaEntrega`)
   - `IntentoFallidoRequestDTO` (`idEntrega`, `codParada`, `motivo`, `fechaIntento`)
@@ -39,7 +43,7 @@ Ubicados en el paquete `backend.llegoya.commons.dto`:
 
 ---
 
-## 2. Catálogo de Endpoints Internos
+## 2. Catálogo de Endpoints Internos y Contrato de Planificación/Reserva
 
 ### 2.1. Validación de Depósito (`pedidos-service` → `entregas-service`)
 
@@ -71,43 +75,169 @@ Ubicados en el paquete `backend.llegoya.commons.dto`:
 
 ---
 
-### 2.2. Consulta de Pedidos por Lote y Validación para Reserva (`entregas-service` → `pedidos-service`)
+### 2.2. Consulta de Pedidos por Lote (`entregas-service` → `pedidos-service`)
+
+La consulta por lote forma parte obligatoria del contrato interno para que `entregas-service` obtenga en una única invocación los datos comerciales y de destino de todos los pedidos candidatos a una entrega.
 
 | Operación | Método y Ruta | Roles aceptados | Propósito |
 | :--- | :--- | :--- | :--- |
-| Consultar pedido individual | `GET /pedidos/{id}` | `OPERADOR_LOGISTICO`, `INTERNAL_SERVICE` | Obtener `estado`, `idDeposito`, `peso`, `volumen`, `esFragil` y `direccionDestino` para validar RN06/RN07 y geocodificar. |
-| Consultar lote de pedidos | `GET /pedidos?ids=101,102` *(opcional)* | `OPERADOR_LOGISTICO`, `INTERNAL_SERVICE` | Variante de consulta en bloque para reducir round-trips HTTP al planificar entregas con múltiples pedidos. |
+| Consultar lote de pedidos | `GET /pedidos?ids=101,102` | `OPERADOR_LOGISTICO`, `INTERNAL_SERVICE` | Obtener en bloque `estado`, `idDeposito`, `peso`, `volumen`, `esFragil` y `direccionDestino` de cada pedido solicitado para validar RN06/RN07 y geocodificar. |
+| Consultar pedido individual | `GET /pedidos/{id}` | `OPERADOR_LOGISTICO`, `INTERNAL_SERVICE` | Consulta puntual de un pedido específico por su identificador. |
 
-> **Nota sobre reserva de pedidos:** `PEDIDO` no incorpora un estado intermedio `RESERVADO`; permanece en `PENDIENTE` hasta que la entrega inicia ruta (`EN_RUTA`). Durante `POST /entregas`, `entregas-service` consulta y valida los pedidos en `pedidos-service` y materializa la reserva transaccionalmente en su propia base creando la `ENTREGA` (`PLANIFICADO`) y las `PARADA`s (`PENDIENTE`) con `nro_Pedido` e `id_Direccion` (`direccionDestino.idDireccion`), bloqueando por **RN07** que un `nro_Pedido` con parada pendiente pueda incluirse en otra entrega activa.
+**Parámetros de entrada (`GET /pedidos?ids={lista}`):**
+- `ids` *(Query Parameter obligatorio en consulta por lote)*: lista de enteros positivos separados por coma (ej. `ids=101,102`).
+- Si el parámetro `ids` viene vacío (`?ids=`), contiene elementos no numéricos, valores `<= 0` o IDs duplicados: `pedidos-service` rechaza la solicitud con **`400 Bad Request`** (`code: "PARAMETRO_IDS_INVALIDO"`).
 
-**Respuesta esperada (`200 OK` — `PedidoResumenDTO`):**
+**Manejo de IDs inexistentes (política estricta *todo o nada*):**
+- Si **uno o más** `nroPedido` incluidos en `ids` no existen en `pedidos-service`, el endpoint **no devuelve respuestas parciales**: rechaza toda la consulta con **`404 Not Found`** (`code: "PEDIDOS_NO_ENCONTRADOS"`), informando en el mensaje la lista exacta de IDs inexistentes (ej. `[999]`) para evitar planificaciones incompletas.
+
+**Respuesta esperada (`200 OK` — `List<PedidoResumenDTO>`):**
+```json
+[
+  {
+    "nroPedido": 101,
+    "idDeposito": 4,
+    "estado": "PENDIENTE",
+    "peso": 12.5,
+    "volumen": 0.08,
+    "esFragil": true,
+    "direccionDestino": {
+      "idDireccion": 88,
+      "calle": "Av. Rafael Núñez",
+      "altura": 4320,
+      "piso": null,
+      "departamento": null,
+      "barrio": "Cerro de las Rosas",
+      "ciudad": "Córdoba",
+      "provincia": "Córdoba",
+      "codigoPostal": "X5009",
+      "latitud": null,
+      "longitud": null
+    }
+  },
+  {
+    "nroPedido": 102,
+    "idDeposito": 4,
+    "estado": "PENDIENTE",
+    "peso": 8.0,
+    "volumen": 0.05,
+    "esFragil": false,
+    "direccionDestino": {
+      "idDireccion": 89,
+      "calle": "Bv. San Juan",
+      "altura": 650,
+      "piso": "3",
+      "departamento": "B",
+      "barrio": "Nueva Córdoba",
+      "ciudad": "Córdoba",
+      "provincia": "Córdoba",
+      "codigoPostal": "X5000",
+      "latitud": null,
+      "longitud": null
+    }
+  }
+]
+```
+
+**Ejemplo de respuesta ante IDs inexistentes (`404 Not Found`):**
 ```json
 {
-  "nroPedido": 101,
-  "idDeposito": 4,
-  "estado": "PENDIENTE",
-  "peso": 12.5,
-  "volumen": 0.08,
-  "esFragil": true,
-  "direccionDestino": {
-    "idDireccion": 88,
-    "calle": "Av. Rafael Núñez",
-    "altura": 4320,
-    "piso": null,
-    "departamento": null,
-    "barrio": "Cerro de las Rosas",
-    "ciudad": "Córdoba",
-    "provincia": "Córdoba",
-    "codigoPostal": "X5009",
-    "latitud": null,
-    "longitud": null
-  }
+  "timestamp": "2026-11-20T14:05:00Z",
+  "status": 404,
+  "error": "Not Found",
+  "code": "PEDIDOS_NO_ENCONTRADOS",
+  "message": "No existen pedidos registrados para los siguientes IDs: [999].",
+  "path": "/pedidos?ids=101,999",
+  "correlationId": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
 }
 ```
 
 ---
 
-### 2.3. Comandos de Transición de Estado (`entregas-service` → `pedidos-service`)
+### 2.3. Contrato de Planificación y Reserva (`POST /entregas`)
+
+#### Alcance en T04 respecto a la reserva de pedidos
+`PEDIDO` no incorpora un estado intermedio `RESERVADO` en `pedidos-service`; permanece en `PENDIENTE` hasta que la entrega inicia recorrido (`EN_RUTA`). Por lo tanto, **no existe un endpoint separado de reserva en `pedidos-service`**. La reserva se materializa atómicamente en `entregas-service` durante **`POST /entregas`** al persistir la `ENTREGA` en estado `PLANIFICADO` y crear sus `PARADA`s en `PENDIENTE` con `nro_Pedido` e `id_Direccion`, bloqueando por **RN07** que cualquiera de esos pedidos pueda volver a planificarse en otra entrega activa.
+
+- **Endpoint:** `POST /entregas` (expuesto en `entregas-service` y enrutado por `api-gateway`)
+- **Roles aceptados:** `OPERADOR_LOGISTICO`
+
+**Request (`PlanificarEntregaRequestDTO`):**
+```json
+{
+  "idDeposito": 4,
+  "codMatricula": "AE123BC",
+  "pedidosIds": [101, 102]
+}
+```
+*Validaciones de entrada (`400 Bad Request`):* `idDeposito` obligatorio (`> 0`), `codMatricula` no vacía, `pedidosIds` no vacío y sin IDs duplicados.
+
+**Response (`201 Created` — `EntregaPlanificadaResponseDTO`):**
+```json
+{
+  "idEntrega": 70,
+  "idDeposito": 4,
+  "codMatricula": "AE123BC",
+  "estado": "PLANIFICADO",
+  "fechaPlanificacion": "2026-11-20T14:10:00Z",
+  "paradas": [
+    {
+      "codParada": 501,
+      "nroPedido": 102,
+      "orden": 1,
+      "estado": "PENDIENTE",
+      "direccionDestino": {
+        "idDireccion": 89,
+        "calle": "Bv. San Juan",
+        "altura": 650,
+        "piso": "3",
+        "departamento": "B",
+        "barrio": "Nueva Córdoba",
+        "ciudad": "Córdoba",
+        "provincia": "Córdoba",
+        "codigoPostal": "X5000",
+        "latitud": -31.4201,
+        "longitud": -64.1888
+      }
+    },
+    {
+      "codParada": 502,
+      "nroPedido": 101,
+      "orden": 2,
+      "estado": "PENDIENTE",
+      "direccionDestino": {
+        "idDireccion": 88,
+        "calle": "Av. Rafael Núñez",
+        "altura": 4320,
+        "piso": null,
+        "departamento": null,
+        "barrio": "Cerro de las Rosas",
+        "ciudad": "Córdoba",
+        "provincia": "Córdoba",
+        "codigoPostal": "X5009",
+        "latitud": -31.3662,
+        "longitud": -64.2345
+      }
+    }
+  ]
+}
+```
+
+**Errores de `POST /entregas`:**
+
+| Código HTTP | `code` | Motivo |
+| :--- | :--- | :--- |
+| `400 Bad Request` | `REQUEST_PLANIFICACION_INVALIDO` | Lista `pedidosIds` vacía/duplicada, matrícula nula o formato inválido. |
+| `401 Unauthorized` | `NO_AUTENTICADO` | Token JWT ausente o expirado. |
+| `403 Forbidden` | `ACCESO_DENEGADO` | Rol distinto de `OPERADOR_LOGISTICO` (ej. `REPARTIDOR`). |
+| `404 Not Found` | `RECURSO_NO_ENCONTRADO` | Depósito, vehículo o alguno de los pedidos en `pedidosIds` no existe. |
+| `409 Conflict` | `PEDIDO_YA_COMPROMETIDO` / `VEHICULO_NO_DISPONIBLE` | Algún pedido no está `PENDIENTE` o ya tiene una parada activa en otra entrega `PLANIFICADO`/`EN_CURSO` (**RN07**), o el vehículo no está `DISPONIBLE`. |
+| `422 Unprocessable Entity` | `CAPACIDAD_EXCEDIDA` / `DEPOSITO_INCOMPATIBLE` / `CLIMA_ADVERSO` / `GEOCODIFICACION_FALLIDA` | Suma de peso o volumen supera la capacidad del vehículo (**RN06**), pedido pertenece a otro depósito (**RN07**), depósito inactivo, clima adverso (**RN02**) o dirección no geocodificable. |
+| `503 Service Unavailable` | `SERVICIO_REMOTO_NO_DISPONIBLE` | Timeout o indisponibilidad de `pedidos-service`, Nominatim, OSRM u Open-Meteo. |
+
+---
+
+### 2.4. Comandos de Transición de Estado (`entregas-service` → `pedidos-service`)
 
 Todos los comandos `PATCH` internos incluyen:
 - `Authorization: Bearer <token_servicio>` (rol `INTERNAL_SERVICE`)
@@ -175,31 +305,19 @@ Todos los comandos `PATCH` internos incluyen:
 
 ---
 
-### 2.4. Códigos HTTP y Formato Estándar de Errores
+### 2.5. Códigos HTTP y Formato Estándar de Errores
 
 | Código HTTP | Significado | Cuándo se devuelve |
 | :--- | :--- | :--- |
 | `200 OK` | Éxito | Consulta resuelta o transición aplicada (incluye reintentos idempotentes). |
-| `400 Bad Request` | Payload inválido | Campos obligatorios nulos, formato inválido o `motivo` vacío en fallo. |
+| `201 Created` | Recurso creado | Planificación de entrega confirmada (`POST /entregas`). |
+| `400 Bad Request` | Payload o parámetro inválido | Campos obligatorios nulos, `ids` malformado/duplicado o `motivo` vacío en fallo. |
 | `401 Unauthorized` | No autenticado | Falta header `Authorization` o el token JWT expiró. |
 | `403 Forbidden` | Sin permisos | El token no posee el rol `INTERNAL_SERVICE` u `OPERADOR_LOGISTICO`. |
-| `404 Not Found` | Recurso inexistente | `idDeposito` o `nroPedido` no existe en el microservicio propietario. |
+| `404 Not Found` | Recurso inexistente | `idDeposito`, `codMatricula` o uno o más `nroPedido` no existen en el microservicio propietario. |
 | `409 Conflict` | Estado incompatible | Transición inválida (ej. pedido ya `DEVUELTO` o `ENTREGADO`) o pedido ya comprometido en otra entrega activa. |
-| `422 Unprocessable Entity` | Regla de negocio incumplida | Depósito inactivo (`activo == false`) o pedido perteneciente a otro depósito (**RN07**). |
-| `503 Service Unavailable` | Servicio no disponible | Timeout o caída del microservicio remoto tras agotar reintentos. |
-
-**Ejemplo de respuesta de error (`404 Not Found`):**
-```json
-{
-  "timestamp": "2026-11-20T14:00:00Z",
-  "status": 404,
-  "error": "Not Found",
-  "code": "PEDIDO_NO_ENCONTRADO",
-  "message": "No existe un pedido registrado con nroPedido = 999.",
-  "path": "/pedidos/999",
-  "correlationId": "4f8a12c0-19b2-4e7d-8a11-7c3e90d4b210"
-}
-```
+| `422 Unprocessable Entity` | Regla de negocio incumplida | Depósito inactivo (`activo == false`), capacidad excedida (**RN06**), depósito distinto (**RN07**) o clima adverso (**RN02**). |
+| `503 Service Unavailable` | Servicio no disponible | Timeout o caída del microservicio remoto o proveedor externo tras agotar reintentos. |
 
 **Ejemplo de respuesta de error (`409 Conflict`):**
 ```json
@@ -218,12 +336,12 @@ Todos los comandos `PATCH` internos incluyen:
 
 ## 3. Orden de Ejecución en Flujos Distribuidos
 
-### 3.1. Planificación (`POST /entregas`)
-1. `entregas-service` valida que `VEHICULO` esté `DISPONIBLE` y pertenezca al depósito origen.
-2. Consulta `GET /pedidos/{id}` (o `GET /pedidos?ids=...`) por cada pedido incluido en el lote.
-3. Valida: estado `PENDIENTE`, mismo `id_Deposito` que el vehículo (**RN07**), ausencia de paradas activas en entregas `PLANIFICADO`/`EN_CURSO` (**RN07**) y suma de `peso`/`volumen` dentro de la capacidad del vehículo (**RN06**).
+### 3.1. Planificación y Reserva (`POST /entregas`)
+1. `entregas-service` valida el request (`PlanificarEntregaRequestDTO`) y verifica que `VEHICULO` esté `DISPONIBLE` y pertenezca al `idDeposito` indicado.
+2. Invoca el endpoint obligatorio por lote `GET /pedidos?ids=...` en `pedidos-service`.
+3. Valida: existencia de todos los IDs, estado `PENDIENTE`, mismo `id_Deposito` que el vehículo (**RN07**), ausencia de paradas activas en entregas `PLANIFICADO`/`EN_CURSO` (**RN07**) y suma de `peso`/`volumen` dentro de la capacidad del vehículo (**RN06**).
 4. Geocodifica direcciones (`direccionDestino` con Nominatim), calcula ruta óptima (OSRM) y verifica clima apto (Open-Meteo, **RN02**).
-5. Persiste localmente `ENTREGA` (`PLANIFICADO`) y `PARADA`s (`PENDIENTE`), almacenando en cada parada el `nro_Pedido`, el `id_Direccion` de destino (`direccionDestino.idDireccion`) y su `orden` de visita.
+5. Persiste localmente en transacción `ENTREGA` (`PLANIFICADO`) y `PARADA`s (`PENDIENTE`), almacenando en cada parada el `nro_Pedido`, el `id_Direccion` de destino (`direccionDestino.idDireccion`) y su `orden` de visita, materializando así la reserva.
 
 ### 3.2. Inicio de Entrega (`PATCH /entregas/{id}/inicio`)
 1. `entregas-service` verifica `ENTREGA == PLANIFICADO` y `VEHICULO == DISPONIBLE`.
