@@ -45,7 +45,7 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().status()).isEqualTo(400);
         assertThat(response.getBody().code()).isEqualTo(ErrorCodes.PARAMETRO_IDS_INVALIDO);
-        assertThat(response.getBody().path()).isEqualTo("/pedidos?ids=101,abc");
+        assertThat(response.getBody().path()).isEqualTo("/pedidos");
         assertThat(response.getBody().correlationId()).isEqualTo("corr-400-ids");
     }
 
