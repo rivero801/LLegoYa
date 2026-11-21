@@ -12,7 +12,8 @@ Si bien la persistencia reside en una única base de datos (`llegoya_db`), cada 
 - **`entregas-service` (`:8082`):** Propietario de `DEPOSITO`, `DIRECCION` *(direcciones de depósitos)*, `VEHICULO`, `ENTREGA`, `PARADA`, `HISTORICO_ESTADO_ENTREGAS` y estados de ámbitos `ENTREGA`, `PARADA`, `VEHICULO`.
 - **Referencias lógicas entre dominios:**
   - `PEDIDO.id_Deposito` referencia lógicamente a `DEPOSITO.id_Deposito` en `entregas-service`.
-  - `PARADA.nro_Pedido` referencia lógicamente a `PEDIDO.nro_Pedido` en `pedidos-service` (sin restricción `UNIQUE` global, permitiendo conservar múltiples paradas históricas por pedido) y registra además el `id_Direccion` de destino del pedido.
+  - `PARADA.nro_Pedido` referencia lógicamente a `PEDIDO.nro_Pedido` en `pedidos-service` (sin restricción `UNIQUE` global, permitiendo conservar múltiples paradas históricas por pedido).
+  - `PARADA.id_Direccion` identifica la dirección destino propiedad de `pedidos-service`, correspondiente a `PEDIDO.id_Direccion` y entregada en `PedidoResumenDTO`. Si los servicios usan bases separadas, también es una referencia lógica, no una clave foránea física.
 
 ### 1.2. Matriz de Invocación ("Quién invoca a quién")
 
@@ -341,7 +342,7 @@ Todos los comandos `PATCH` internos incluyen:
 2. Invoca el endpoint obligatorio por lote `GET /pedidos?ids=...` en `pedidos-service`.
 3. Valida: existencia de todos los IDs, estado `PENDIENTE`, mismo `id_Deposito` que el vehículo (**RN07**), ausencia de paradas activas en entregas `PLANIFICADO`/`EN_CURSO` (**RN07**) y suma de `peso`/`volumen` dentro de la capacidad del vehículo (**RN06**).
 4. Geocodifica direcciones (`direccionDestino` con Nominatim), calcula ruta óptima (OSRM) y verifica clima apto (Open-Meteo, **RN02**).
-5. Persiste localmente en transacción `ENTREGA` (`PLANIFICADO`) y `PARADA`s (`PENDIENTE`), almacenando en cada parada el `nro_Pedido`, el `id_Direccion` de destino (`direccionDestino.idDireccion`) y su `orden` de visita, materializando así la reserva.
+5. Persiste localmente en transacción `ENTREGA` (`PLANIFICADO`) y `PARADA`s (`PENDIENTE`), almacenando en cada parada el `nro_Pedido`, el `id_Direccion` de destino tomado de `PEDIDO.id_Direccion` (`direccionDestino.idDireccion`) y su `orden` de visita, materializando así la reserva.
 
 ### 3.2. Inicio de Entrega (`PATCH /entregas/{id}/inicio`)
 1. `entregas-service` verifica `ENTREGA == PLANIFICADO` y `VEHICULO == DISPONIBLE`.
