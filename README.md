@@ -11,7 +11,7 @@ El proyecto tiene un reactor Maven con tres aplicaciones Spring Boot y una bibli
 
 * **Servicio de Pedidos:** Gestiona el ciclo de vida de los pedidos, ABM de órdenes, almacenamiento de datos, control de peso/volumen y estados comerciales.
 * **Servicio de Entrega:** Administra la flota de vehículos, restricciones de carga, planificación de despachos y liquidación de resultados tras los viajes.
-* **API Gateway:** Funciona como único punto de entrada a los servicios backend, encargándose del enrutamiento y aplicando un filtro de seguridad.
+* **API Gateway:** Punto de entrada previsto para el tráfico externo del backend, con enrutamiento explícito. La seguridad se incorpora en T12.
 * **Seguridad (Identity Provider):** Integración con Keycloak para la autenticación y autorización mediante OpenID Connect (OIDC) y validación de tokens JWT basada en roles.
 * **Componente Común (JAR):** Incluye una dependencia Maven reutilizable compartida entre los microservicios funcionales.
 * **Persistencia:** Almacenamiento de pedidos, vehículos, despachos y paradas en un DBMS relacional.
@@ -43,14 +43,14 @@ El sistema prevé consumir información de las siguientes APIs públicas:
 
 ## Módulos y desarrollo local
 
-El POM raíz agrupa los cuatro módulos y gestiona las versiones de sus dependencias. Las tres aplicaciones tienen arranque y prueba de contexto propios. Las funcionalidades de negocio, el enrutamiento del Gateway y la seguridad forman parte de las tareas siguientes.
+El POM raíz agrupa los cuatro módulos y gestiona las versiones de sus dependencias. Las tres aplicaciones tienen arranque y prueba de contexto propios. Las funcionalidades de negocio y la seguridad se incorporan en tareas posteriores.
 
 | Módulo | Responsabilidad | Puerto local |
 |---|---|---|
 | `llegoya-commons` | Biblioteca JAR para tipos y utilidades compartidos acordados por el equipo. | — |
 | `pedidos-service` | Base MVC del futuro servicio de pedidos, estados y seguimiento. | `8081` |
 | `entregas-service` | Base MVC del futuro servicio de flota, planificación y entregas. | `8082` |
-| `api-gateway` | Base WebFlux del futuro punto de entrada y enrutamiento. | `8080` |
+| `api-gateway` | Punto de entrada WebFlux con enrutamiento explícito. | `8080` |
 
 Instalá Git y el JDK 25. Los comandos usan el Maven Wrapper de la raíz y requieren acceso a Maven Central para la primera descarga.
 
@@ -75,6 +75,54 @@ java -jar api-gateway/target/api-gateway-0.0.1-SNAPSHOT.jar
 ```
 
 En Linux, usá `sh mvnw` en lugar de `.\mvnw.cmd`. Pedidos y Entregas publican su documento OpenAPI en `/v3/api-docs` y Swagger UI en `/swagger-ui.html` en sus respectivos puertos.
+
+## API Gateway
+
+El Gateway usa WebFlux y Netty. Arranca en `127.0.0.1:8080` sin Pedidos, Entregas ni Keycloak. Las rutas del `application.yml` principal conservan los paths de [T04](docs/MATRIZ_Y_SEGURIDAD.md) sin agregar un prefijo `/api`. El Gateway compara el método y el path, y reenvía el path, la query y el cuerpo al servicio indicado.
+
+| Destino | Recurso | Método | Paths |
+|---|---|---|---|
+| Pedidos | Pedidos | `GET` | `/pedidos` (sin `ids`), `/pedidos/{id}`, `/pedidos/{id}/historial-estados` |
+| Pedidos | Pedidos | `POST` | `/pedidos` |
+| Pedidos | Pedidos | `PUT` | `/pedidos/{id}` |
+| Pedidos | Pedidos | `PATCH` | `/pedidos/{id}/cancelacion` |
+| Pedidos | Seguimiento | `GET` | `/seguimiento/{token}` |
+| Entregas | Depósitos | `GET` | `/depositos`, `/depositos/{idDeposito}` |
+| Entregas | Depósitos | `POST` | `/depositos` |
+| Entregas | Depósitos | `PUT` | `/depositos/{idDeposito}` |
+| Entregas | Depósitos | `PATCH` | `/depositos/{idDeposito}/baja` |
+| Entregas | Vehículos | `GET` | `/vehiculos`, `/vehiculos/{matricula}` |
+| Entregas | Vehículos | `POST` | `/vehiculos` |
+| Entregas | Vehículos | `PUT` | `/vehiculos/{matricula}` |
+| Entregas | Vehículos | `PATCH` | `/vehiculos/{matricula}/disponibilidad`, `/vehiculos/{matricula}/baja` |
+| Entregas | Entregas | `GET` | `/entregas`, `/entregas/{id}`, `/entregas/{id}/ruta`, `/entregas/{id}/paradas` |
+| Entregas | Entregas | `POST` | `/entregas` |
+| Entregas | Entregas | `PATCH` | `/entregas/{id}/inicio`, `/entregas/{id}/cierre` |
+| Entregas | Paradas | `GET` | `/paradas/{id}` |
+| Entregas | Paradas | `PATCH` | `/paradas/{id}/entrega`, `/paradas/{id}/fallo` |
+
+Los comandos `PATCH /pedidos/{id}/inicio-ruta`, `PATCH /pedidos/{id}/entrega` y `PATCH /pedidos/{id}/intento-fallido` quedan reservados a la comunicación directa entre servicios. `GET /pedidos?ids=...` pertenece al [contrato de consulta interna por lote](docs/CONTRATOS_INTERNOS.md#22-consulta-de-pedidos-por-lote-entregas-service--pedidos-service). El Gateway devuelve `404` si ese parámetro está presente y permite el listado externo sin `ids`. También devuelve `404` para combinaciones de método y path fuera de la tabla, incluidas las rutas de Swagger, OpenAPI y Actuator. El descubrimiento de rutas está desactivado.
+
+| Variable | Destino local por defecto | Ejemplo para la red de Compose |
+|---|---|---|
+| `PEDIDOS_BASE_URL` | `http://127.0.0.1:8081` | `http://pedidos-service:8081` |
+| `ENTREGAS_BASE_URL` | `http://127.0.0.1:8082` | `http://entregas-service:8082` |
+
+El tiempo máximo de conexión es de 1000 ms y el de espera de respuesta es de 5 segundos. El vencimiento de la espera devuelve HTTP `504`. Una conexión rechazada devuelve un `5xx`.
+
+Para probar el Gateway y empaquetar el reactor desde la raíz:
+
+```powershell
+.\mvnw.cmd -pl api-gateway -am test
+.\mvnw.cmd clean verify
+java -jar api-gateway/target/api-gateway-0.0.1-SNAPSHOT.jar
+```
+
+Las pruebas HTTP cargan las rutas del `application.yml` principal. Sustituyen únicamente las URL de destino por las de simuladores locales o por un puerto sin servicio para verificar el fallo de conexión. Cubren todas las operaciones de la tabla, el reenvío del método, path, query y cuerpo, las exclusiones sin reenvío y el timeout. Pedidos y Entregas todavía carecen de controladores de negocio en `main`, por lo que falta validar el funcionamiento de esas operaciones con los servicios reales.
+
+T12 debe incorporar la validación JWT y la autorización por usuario y rol conforme a T04. Hasta entonces, el Gateway reenvía las rutas de la tabla sin aplicar esos permisos. Mantené este entorno en desarrollo local, fuera de Internet. T36 debe definir el enlace del Gateway en el contenedor y publicar únicamente su puerto para el tráfico externo, con Pedidos y Entregas en la red interna de Compose.
+
+Al integrar el MR !6 de Commons, conservá las pruebas HTTP de T10 y la comprobación de disponibilidad de los tipos de Commons. Verificá que el Gateway siga usando Netty y que Spring MVC quede fuera de su classpath.
 
 ## Keycloak local
 
