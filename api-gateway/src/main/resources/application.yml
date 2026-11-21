@@ -1,0 +1,115 @@
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          discovery:
+            locator:
+              enabled: false
+          httpclient:
+            connect-timeout: 1000
+            response-timeout: 5s
+          routes:
+            - id: pedidos-listado
+              uri: ${llegoya.gateway.pedidos-base-url}
+              predicates:
+                - Method=GET
+                - name: Path
+                  args:
+                    patterns.0: /pedidos
+                    matchTrailingSlash: false
+                - name: WithoutPedidoIds
+            - id: pedidos-consultas
+              uri: ${llegoya.gateway.pedidos-base-url}
+              predicates:
+                - Method=GET
+                - name: Path
+                  args:
+                    patterns.0: /pedidos/{id}
+                    patterns.1: /pedidos/{id}/historial-estados
+                    patterns.2: /seguimiento/{token}
+                    matchTrailingSlash: false
+            - id: pedidos-alta
+              uri: ${llegoya.gateway.pedidos-base-url}
+              predicates:
+                - Method=POST
+                - name: Path
+                  args:
+                    patterns.0: /pedidos
+                    matchTrailingSlash: false
+            - id: pedidos-modificacion
+              uri: ${llegoya.gateway.pedidos-base-url}
+              predicates:
+                - Method=PUT
+                - name: Path
+                  args:
+                    patterns.0: /pedidos/{id}
+                    matchTrailingSlash: false
+            - id: pedidos-cancelacion
+              uri: ${llegoya.gateway.pedidos-base-url}
+              predicates:
+                - Method=PATCH
+                - name: Path
+                  args:
+                    patterns.0: /pedidos/{id}/cancelacion
+                    matchTrailingSlash: false
+            - id: entregas-consultas
+              uri: ${llegoya.gateway.entregas-base-url}
+              predicates:
+                - Method=GET
+                - name: Path
+                  args:
+                    patterns.0: /depositos
+                    patterns.1: /depositos/{idDeposito}
+                    patterns.2: /vehiculos
+                    patterns.3: /vehiculos/{matricula}
+                    patterns.4: /entregas
+                    patterns.5: /entregas/{id}
+                    patterns.6: /entregas/{id}/ruta
+                    patterns.7: /entregas/{id}/paradas
+                    patterns.8: /paradas/{id}
+                    matchTrailingSlash: false
+            - id: entregas-altas
+              uri: ${llegoya.gateway.entregas-base-url}
+              predicates:
+                - Method=POST
+                - name: Path
+                  args:
+                    patterns.0: /depositos
+                    patterns.1: /vehiculos
+                    patterns.2: /entregas
+                    matchTrailingSlash: false
+            - id: entregas-modificaciones
+              uri: ${llegoya.gateway.entregas-base-url}
+              predicates:
+                - Method=PUT
+                - name: Path
+                  args:
+                    patterns.0: /depositos/{idDeposito}
+                    patterns.1: /vehiculos/{matricula}
+                    matchTrailingSlash: false
+            - id: entregas-transiciones
+              uri: ${llegoya.gateway.entregas-base-url}
+              predicates:
+                - Method=PATCH
+                - name: Path
+                  args:
+                    patterns.0: /depositos/{idDeposito}/baja
+                    patterns.1: /vehiculos/{matricula}/disponibilidad
+                    patterns.2: /vehiculos/{matricula}/baja
+                    patterns.3: /entregas/{id}/inicio
+                    patterns.4: /entregas/{id}/cierre
+                    patterns.5: /paradas/{id}/entrega
+                    patterns.6: /paradas/{id}/fallo
+                    matchTrailingSlash: false
+
+server:
+  address: 127.0.0.1
+  port: 8080
+
+llegoya:
+  gateway:
+    pedidos-base-url: ${PEDIDOS_BASE_URL:http://127.0.0.1:8081}
+    entregas-base-url: ${ENTREGAS_BASE_URL:http://127.0.0.1:8082}
