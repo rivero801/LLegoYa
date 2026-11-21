@@ -18,7 +18,7 @@ public class OsrmClient {
     }
 
     /**
-     * Calcula una ruta sin regreso: el primer punto es el depósito y el último destino recibido queda como final.
+     * Calcula una ruta sin regreso: el primer punto es el depósito y OSRM elige libremente el destino final.
      * Los índices devueltos corresponden a la posición original dentro de {@code destinos}.
      */
     public RutaPlanificada calcularRuta(PuntoRuta origen, List<PuntoRuta> destinos) {
@@ -29,7 +29,7 @@ public class OsrmClient {
                     .uri(uriBuilder -> uriBuilder.path("/trip/v1/driving/{coordinates}")
                             .queryParam("roundtrip", false)
                             .queryParam("source", "first")
-                            .queryParam("destination", "last")
+                            .queryParam("destination", "any")
                             .queryParam("overview", false)
                             .build(coordenadas))
                     .retrieve()
@@ -71,11 +71,16 @@ public class OsrmClient {
             throw noDisponible("OSRM devolvió distancia o duración inválidas.", null);
         }
 
+        if (respuesta.waypoints().getFirst().waypointIndex() == null
+                || respuesta.waypoints().getFirst().waypointIndex() != 0) {
+            throw noDisponible("OSRM no devolvió un origen válido para la ruta.", null);
+        }
         List<WaypointConIndice> destinos = java.util.stream.IntStream.range(1, respuesta.waypoints().size())
                 .mapToObj(indiceOriginal -> new WaypointConIndice(indiceOriginal - 1, respuesta.waypoints().get(indiceOriginal)))
                 .toList();
-        if (destinos.stream().anyMatch(destino -> destino.waypoint().waypointIndex() == null)
-                || destinos.stream().map(destino -> destino.waypoint().waypointIndex()).distinct().count() != cantidadDestinos) {
+        List<Integer> indices = destinos.stream().map(destino -> destino.waypoint().waypointIndex()).toList();
+        if (indices.contains(null) || !indices.stream().sorted().toList()
+                .equals(java.util.stream.IntStream.rangeClosed(1, cantidadDestinos).boxed().toList())) {
             throw noDisponible("OSRM no devolvió un orden completo de paradas.", null);
         }
         List<Integer> orden = destinos.stream()

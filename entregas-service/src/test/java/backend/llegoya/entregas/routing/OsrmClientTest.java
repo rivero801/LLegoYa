@@ -3,6 +3,7 @@ package backend.llegoya.entregas.routing;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.queryParam;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
@@ -31,6 +32,9 @@ class OsrmClientTest {
     void devuelveOrdenDistanciaYDuracionDeUnaRutaReproducible() {
         server.expect(requestTo(org.hamcrest.Matchers.containsString("/trip/v1/driving/")))
                 .andExpect(method(HttpMethod.GET))
+                .andExpect(queryParam("roundtrip", "false"))
+                .andExpect(queryParam("source", "first"))
+                .andExpect(queryParam("destination", "any"))
                 .andRespond(withSuccess("""
                         {"code":"Ok","trips":[{"distance":12500.5,"duration":1430.2}],
                          "waypoints":[{"waypoint_index":0},{"waypoint_index":2},{"waypoint_index":1}]}
@@ -52,6 +56,34 @@ class OsrmClientTest {
         assertThatThrownBy(() -> client.calcularRuta(origen(), destinos()))
                 .isInstanceOf(ExternalServiceUnavailableException.class)
                 .hasMessageContaining("incompleta");
+        server.verify();
+    }
+
+    @Test
+    void rechazaIndicesDeParadasFueraDeRango() {
+        server.expect(requestTo(org.hamcrest.Matchers.containsString("/trip/v1/driving/")))
+                .andRespond(withSuccess("""
+                        {"code":"Ok","trips":[{"distance":12500.5,"duration":1430.2}],
+                         "waypoints":[{"waypoint_index":0},{"waypoint_index":3},{"waypoint_index":1}]}
+                        """, MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> client.calcularRuta(origen(), destinos()))
+                .isInstanceOf(ExternalServiceUnavailableException.class)
+                .hasMessageContaining("orden completo");
+        server.verify();
+    }
+
+    @Test
+    void rechazaIndicesDeParadasIncompletos() {
+        server.expect(requestTo(org.hamcrest.Matchers.containsString("/trip/v1/driving/")))
+                .andRespond(withSuccess("""
+                        {"code":"Ok","trips":[{"distance":12500.5,"duration":1430.2}],
+                         "waypoints":[{"waypoint_index":0},{"waypoint_index":1},{"waypoint_index":1}]}
+                        """, MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> client.calcularRuta(origen(), destinos()))
+                .isInstanceOf(ExternalServiceUnavailableException.class)
+                .hasMessageContaining("orden completo");
         server.verify();
     }
 
