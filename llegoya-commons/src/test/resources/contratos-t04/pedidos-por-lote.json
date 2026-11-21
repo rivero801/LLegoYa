@@ -1,0 +1,44 @@
+[
+  {
+    "nroPedido": 101,
+    "idDeposito": 4,
+    "estado": "PENDIENTE",
+    "peso": 12.5,
+    "volumen": 0.08,
+    "esFragil": true,
+    "direccionDestino": {
+      "idDireccion": 88,
+      "calle": "Av. Rafael Núñez",
+      "altura": 4320,
+      "piso": null,
+      "departamento": null,
+      "barrio": "Cerro de las Rosas",
+      "ciudad": "Córdoba",
+      "provincia": "Córdoba",
+      "codigoPostal": "X5009",
+      "latitud": null,
+      "longitud": null
+    }
+  },
+  {
+    "nroPedido": 102,
+    "idDeposito": 4,
+    "estado": "PENDIENTE",
+    "peso": 8.0,
+    "volumen": 0.05,
+    "esFragil": false,
+    "direccionDestino": {
+      "idDireccion": 89,
+      "calle": "Bv. San Juan",
+      "altura": 650,
+      "piso": "3",
+      "departamento": "B",
+      "barrio": "Nueva Córdoba",
+      "ciudad": "Córdoba",
+      "provincia": "Córdoba",
+      "codigoPostal": "X5000",
+      "latitud": null,
+      "longitud": null
+    }
+  }
+]

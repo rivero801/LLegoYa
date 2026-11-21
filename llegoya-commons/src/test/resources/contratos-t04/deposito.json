@@ -1,0 +1,18 @@
+{
+  "idDeposito": 4,
+  "nombre": "Depósito Central Córdoba",
+  "activo": true,
+  "direccion": {
+    "idDireccion": 10,
+    "calle": "Av. Colón",
+    "altura": 1250,
+    "piso": null,
+    "departamento": null,
+    "barrio": "Alberdi",
+    "ciudad": "Córdoba",
+    "provincia": "Córdoba",
+    "codigoPostal": "X5000",
+    "latitud": -31.4125,
+    "longitud": -64.1982
+  }
+}
