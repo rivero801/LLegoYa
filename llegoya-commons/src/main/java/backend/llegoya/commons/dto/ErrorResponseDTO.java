@@ -1,11 +1,8 @@
 package backend.llegoya.commons.dto;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
-
 import java.time.Instant;
 
 public record ErrorResponseDTO(
-        @JsonFormat(shape = JsonFormat.Shape.STRING)
         Instant timestamp,
         int status,
         String error,

@@ -35,10 +35,10 @@ Ubicados en el paquete `backend.llegoya.commons.dto`:
   - `PlanificarEntregaRequestDTO` (`idDeposito`, `codMatricula`, `pedidosIds`)
   - `ParadaPlanificadaDTO` (`codParada`, `nroPedido`, `orden`, `estado`, `direccionDestino`)
   - `EntregaPlanificadaResponseDTO` (`idEntrega`, `idDeposito`, `codMatricula`, `estado`, `fechaPlanificacion`, `paradas`)
-  - `InicioRutaRequestDTO` (`idOperacion`, `idEntrega`, `codParada`)
-  - `ConfirmarEntregaRequestDTO` (`idOperacion`, `idEntrega`, `codParada`, `fechaEntrega`)
-  - `IntentoFallidoRequestDTO` (`idOperacion`, `idEntrega`, `codParada`, `motivo`, `fechaIntento`)
-  - `ResultadoComandoPedidoDTO` (`idOperacion`, `nroPedido`, `estado`, `cantIntentosFallidos`, `reintentoDetectado`)
+  - `InicioRutaRequestDTO` (`idEntrega`, `codParada`)
+  - `ConfirmarEntregaRequestDTO` (`idEntrega`, `codParada`, `fechaEntrega`)
+  - `IntentoFallidoRequestDTO` (`idEntrega`, `codParada`, `motivo`, `fechaIntento`)
+  - `ResultadoIntentoPedidoDTO` (`nroPedido`, `estado`, `cantIntentosFallidos`)
   - `ErrorResponseDTO` (`timestamp`, `status`, `error`, `code`, `message`, `path`, `correlationId`)
 
 ---
@@ -237,88 +237,71 @@ La consulta por lote forma parte obligatoria del contrato interno para que `entr
 
 ---
 
-### 2.4. Comandos de Transición de Estado e Idempotencia Unificada (`entregas-service` → `pedidos-service`)
+### 2.4. Comandos de Transición de Estado (`entregas-service` → `pedidos-service`)
 
-#### Protocolo único de `idOperacion`
-Todos los comandos `PATCH` de transición entre microservicios utilizan un identificador único de operación (`idOperacion`) para garantizar idempotencia uniforme ante reintentos de red o recuperación de fallas parciales:
-
-1. **Generación determinística (en `entregas-service`):**
-   - **Inicio de ruta:** `OP-INICIO-{idEntrega}-{codParada}` (ej. `OP-INICIO-70-501`)
-   - **Confirmación de entrega:** `OP-ENTREGA-{idEntrega}-{codParada}` (ej. `OP-ENTREGA-70-501`)
-   - **Intento fallido:** `OP-FALLO-{idEntrega}-{codParada}` (ej. `OP-FALLO-70-501`)
-   Al derivarse de claves inmutables de la operación (`idEntrega` y `codParada`, siendo `codParada` única por intento de parada), todo reintento automático o manual de un mismo paso produce exactamente el mismo `idOperacion`.
-2. **Propagación:**
-   - `entregas-service` envía `idOperacion` tanto en el encabezado `X-Idempotency-Key: <idOperacion>` como en el campo `idOperacion` del JSON de solicitud.
-   - Si falta `idOperacion` o no coincide entre cabecera y cuerpo, `pedidos-service` responde `400 Bad Request` (`code: "ID_OPERACION_INVALIDO"`).
-   - Cada solicitud incluye además `Authorization: Bearer <token_servicio>` (rol `INTERNAL_SERVICE`) y `X-Correlation-Id: <uuid>`.
-3. **Detección de reintentos (en `pedidos-service`):**
-   - `pedidos-service` registra cada `idOperacion` aplicado exitosamente (`OPERACION_PROCESADA` con `id_Operacion` como PK única, `nro_Pedido`, `comando`, `estado_Resultante` y `fecha_Procesamiento`) dentro de la **misma transacción local** que actualiza el pedido y `HISTORICO_ESTADO_PEDIDO`.
-   - **Si `idOperacion` ya fue procesado:** `pedidos-service` reconoce el reintento, no re-ejecuta la transición, no duplica registros en `HISTORICO_ESTADO_PEDIDO`, no vuelve a incrementar `cant_Intentos_Fallidos` y devuelve **`200 OK`** (`ResultadoComandoPedidoDTO` con `"reintentoDetectado": true`). Si el mismo `idOperacion` se envía sobre otro `nroPedido` o comando distinto, responde `409 Conflict` (`code: "ID_OPERACION_CONFLICTO"`).
-   - **Si `idOperacion` es nuevo:** valida el estado vigente del pedido (`PENDIENTE` para `inicio-ruta`; `EN_RUTA` para `entrega` e `intento-fallido`). Si el estado no admite la transición, responde `409 Conflict` (`code: "TRANSICION_ESTADO_INVALIDA"`) sin marcar `idOperacion` como procesado.
-
----
+Todos los comandos `PATCH` internos incluyen:
+- `Authorization: Bearer <token_servicio>` (rol `INTERNAL_SERVICE`)
+- `X-Correlation-Id: <uuid>`
+- `X-Idempotency-Key: <clave_operacion>`
 
 #### A. Iniciar ruta de pedido
 - **Endpoint:** `PATCH /pedidos/{id}/inicio-ruta`
-- **Headers:** `X-Idempotency-Key: OP-INICIO-70-501`
 - **Payload (`InicioRutaRequestDTO`):**
   ```json
   {
-    "idOperacion": "OP-INICIO-70-501",
     "idEntrega": 70,
     "codParada": 501
   }
   ```
 - **Reglas en `pedidos-service`:**
-  - **Reintento (`idOperacion` ya registrado para `nroPedido`):** devuelve `200 OK` (`"reintentoDetectado": true`) sin duplicar registro en `HISTORICO_ESTADO_PEDIDO`.
-  - **Primera ejecución (`idOperacion` nuevo):** si `estado == PENDIENTE`, transiciona a `EN_RUTA`, registra en `HISTORICO_ESTADO_PEDIDO`, persiste `idOperacion` y devuelve `200 OK` (`ResultadoComandoPedidoDTO`). En cualquier otro estado (`EN_RUTA` de otra entrega, `ENTREGADO`, `DEVUELTO`, `CANCELADO`), devuelve `409 Conflict`.
+  - Si `estado == PENDIENTE`: transiciona a `EN_RUTA`, registra en `HISTORICO_ESTADO_PEDIDO` y devuelve `200 OK`.
+  - **Idempotencia:** Si ya está `EN_RUTA` asociado a `idEntrega = 70`, devuelve `200 OK` sin duplicar registro histórico.
+  - En otro estado (`ENTREGADO`, `DEVUELTO`, `CANCELADO` o asignado a otra entrega): devuelve `409 Conflict`.
 
 #### B. Confirmar entrega exitosa (RN03)
 - **Endpoint:** `PATCH /pedidos/{id}/entrega`
-- **Headers:** `X-Idempotency-Key: OP-ENTREGA-70-501`
 - **Payload (`ConfirmarEntregaRequestDTO`):**
   ```json
   {
-    "idOperacion": "OP-ENTREGA-70-501",
     "idEntrega": 70,
     "codParada": 501,
     "fechaEntrega": "2026-11-20T14:35:00Z"
   }
   ```
 - **Reglas en `pedidos-service`:**
-  - **Reintento (`idOperacion` ya registrado para `nroPedido`):** devuelve `200 OK` (`"reintentoDetectado": true`) con el estado `ENTREGADO` sin duplicar historial.
-  - **Primera ejecución (`idOperacion` nuevo):** si `estado == EN_RUTA`, transiciona a `ENTREGADO`, registra en `HISTORICO_ESTADO_PEDIDO`, persiste `idOperacion` y devuelve `200 OK` (`ResultadoComandoPedidoDTO`). En cualquier otro estado, devuelve `409 Conflict`.
+  - Si `estado == EN_RUTA`: transiciona a `ENTREGADO`, registra en `HISTORICO_ESTADO_PEDIDO` y devuelve `200 OK`.
+  - **Idempotencia:** Si ya está `ENTREGADO`, devuelve `200 OK` sin error.
+  - En otro estado: devuelve `409 Conflict`.
 
 #### C. Registrar intento fallido (RN01, RN04)
 - **Endpoint:** `PATCH /pedidos/{id}/intento-fallido`
-- **Headers:** `X-Idempotency-Key: OP-FALLO-70-501`
 - **Payload (`IntentoFallidoRequestDTO`):**
   ```json
   {
-    "idOperacion": "OP-FALLO-70-501",
     "idEntrega": 70,
     "codParada": 501,
     "motivo": "Domicilio cerrado, nadie responde",
     "fechaIntento": "2026-11-20T15:10:00Z"
   }
   ```
+- **Clave de idempotencia:** `codParada` (`X-Idempotency-Key: parada-{codParada}-fallo`).
 - **Reglas en `pedidos-service`:**
-  - **Reintento (`idOperacion` ya registrado para `nroPedido`):** devuelve `200 OK` (`ResultadoComandoPedidoDTO` con `"reintentoDetectado": true`) sin incrementar `cant_Intentos_Fallidos` ni duplicar historial.
-  - **Primera ejecución (`idOperacion` nuevo):** si `estado == EN_RUTA`:
-    1. Incrementa `cant_Intentos_Fallidos = cant_Intentos_Fallidos + 1`.
-    2. Si `cant_Intentos_Fallidos < 3`: pasa el pedido a **`PENDIENTE`**.
-    3. Si `cant_Intentos_Fallidos >= 3`: pasa el pedido a **`DEVUELTO`**.
-    4. Registra el cambio en `HISTORICO_ESTADO_PEDIDO`, persiste `idOperacion` en `OPERACION_PROCESADA` y devuelve `200 OK` (`ResultadoComandoPedidoDTO`):
+  1. Si `codParada` ya fue procesada previamente: devuelve `200 OK` con el estado actual del pedido **sin incrementar** `cant_Intentos_Fallidos`.
+  2. Si `codParada` es nueva y `estado == EN_RUTA`:
+     - Incrementa `cant_Intentos_Fallidos = cant_Intentos_Fallidos + 1`.
+     - Marca `codParada` como procesada.
+     - Si `cant_Intentos_Fallidos < 3`: pasa el pedido a **`PENDIENTE`**.
+     - Si `cant_Intentos_Fallidos >= 3`: pasa el pedido a **`DEVUELTO`**.
+     - Registra el cambio en `HISTORICO_ESTADO_PEDIDO`.
+     - Devuelve `200 OK` (`ResultadoIntentoPedidoDTO`):
        ```json
        {
-         "idOperacion": "OP-FALLO-70-501",
          "nroPedido": 101,
          "estado": "DEVUELTO",
-         "cantIntentosFallidos": 3,
-         "reintentoDetectado": false
+         "cantIntentosFallidos": 3
        }
        ```
-  - **Estado incompatible:** si `estado` no es `EN_RUTA` (`PENDIENTE`, `DEVUELTO`, `CANCELADO`, `ENTREGADO`) ante un `idOperacion` nuevo, devuelve `409 Conflict`.
+  3. Si `estado` es `DEVUELTO`, `CANCELADO` o `ENTREGADO` (y no es reintento de esa `codParada`): devuelve `409 Conflict`.
 
 ---
 
@@ -328,11 +311,11 @@ Todos los comandos `PATCH` de transición entre microservicios utilizan un ident
 | :--- | :--- | :--- |
 | `200 OK` | Éxito | Consulta resuelta o transición aplicada (incluye reintentos idempotentes). |
 | `201 Created` | Recurso creado | Planificación de entrega confirmada (`POST /entregas`). |
-| `400 Bad Request` | Payload o parámetro inválido | Campos obligatorios nulos, `ids` malformado/duplicado, `idOperacion` ausente o inconsistente entre header y body, o `motivo` vacío en fallo. |
+| `400 Bad Request` | Payload o parámetro inválido | Campos obligatorios nulos, `ids` malformado/duplicado o `motivo` vacío en fallo. |
 | `401 Unauthorized` | No autenticado | Falta header `Authorization` o el token JWT expiró. |
 | `403 Forbidden` | Sin permisos | El token no posee el rol `INTERNAL_SERVICE` u `OPERADOR_LOGISTICO`. |
 | `404 Not Found` | Recurso inexistente | `idDeposito`, `codMatricula` o uno o más `nroPedido` no existen en el microservicio propietario. |
-| `409 Conflict` | Estado incompatible | Transición inválida (ej. pedido ya `DEVUELTO` o `ENTREGADO`), reutilización conflictiva de `idOperacion` o pedido ya comprometido en otra entrega activa. |
+| `409 Conflict` | Estado incompatible | Transición inválida (ej. pedido ya `DEVUELTO` o `ENTREGADO`) o pedido ya comprometido en otra entrega activa. |
 | `422 Unprocessable Entity` | Regla de negocio incumplida | Depósito inactivo (`activo == false`), capacidad excedida (**RN06**), depósito distinto (**RN07**) o clima adverso (**RN02**). |
 | `503 Service Unavailable` | Servicio no disponible | Timeout o caída del microservicio remoto o proveedor externo tras agotar reintentos. |
 
@@ -362,12 +345,12 @@ Todos los comandos `PATCH` de transición entre microservicios utilizan un ident
 
 ### 3.2. Inicio de Entrega (`PATCH /entregas/{id}/inicio`)
 1. `entregas-service` verifica `ENTREGA == PLANIFICADO` y `VEHICULO == DISPONIBLE`.
-2. Genera `idOperacion = OP-INICIO-{idEntrega}-{codParada}` para cada parada e invoca `PATCH /pedidos/{id}/inicio-ruta` propagándolo en `X-Idempotency-Key` y en el payload.
+2. Invoca `PATCH /pedidos/{id}/inicio-ruta` para cada parada.
 3. **Solo cuando todos responden `200 OK`**, actualiza localmente `ENTREGA -> EN_CURSO` y `VEHICULO -> EN_VIAJE`.
 
 ### 3.3. Resolución de Parada (`PATCH /paradas/{id}/entrega` o `/fallo`)
 1. `entregas-service` verifica `PARADA == PENDIENTE` y `ENTREGA == EN_CURSO` (y `motivo` no vacío en caso de fallo).
-2. Genera `idOperacion = OP-ENTREGA-{idEntrega}-{codParada}` (o `OP-FALLO-{idEntrega}-{codParada}`) e invoca **primero** `PATCH /pedidos/{id}/entrega` o `PATCH /pedidos/{id}/intento-fallido`.
+2. Invoca **primero** `PATCH /pedidos/{id}/entrega` o `PATCH /pedidos/{id}/intento-fallido` (con `codParada` como clave idempotente).
 3. **Solo tras recibir `200 OK`**, actualiza localmente `PARADA -> ENTREGADA` (o `FALLIDA`).
 
 ---
@@ -377,6 +360,6 @@ Todos los comandos `PATCH` de transición entre microservicios utilizan un ident
 | Escenario de Falla | Mecanismo de Protección y Recuperación |
 | :--- | :--- |
 | **`pedidos-service` no responde al planificar (`POST /entregas`)** | Timeouts acotados (`connectTimeout = 2s`, `readTimeout = 5s`). No se persiste ninguna entrega ni parada; retorna `503 Service Unavailable`. |
-| **Falla parcial al iniciar recorrido (`PATCH /entregas/{id}/inicio`)** | `entregas-service` ejecuta hasta **2 reintentos** (`300 ms`, `600 ms`) por pedido con su `idOperacion` (`OP-INICIO-{idEntrega}-{codParada}`). Si un pedido sigue fallando, `ENTREGA` permanece en `PLANIFICADO` y `VEHICULO` en `DISPONIBLE`. Al reintentar `PATCH /entregas/{id}/inicio`, los pedidos ya iniciados reconocen su `idOperacion` (`reintentoDetectado: true`) y responden `200 OK` sin duplicar historial, completando únicamente los pendientes. |
-| **Corte de red al resolver parada (`PATCH /paradas/{id}/entrega` o `/fallo`)** | `entregas-service` ejecuta hasta **2 reintentos** con backoff corto (`300 ms`, `600 ms`) propagando exactamente el mismo `idOperacion` (`OP-ENTREGA-{idEntrega}-{codParada}` o `OP-FALLO-{idEntrega}-{codParada}`). Si persiste el fallo, la parada queda en `PENDIENTE` y devuelve `503 Service Unavailable` al repartidor. Al reintentar la acción, se envía el mismo `idOperacion`: si `pedidos-service` ya había procesado la operación antes del corte, devuelve `200 OK` idempotente (sin volver a sumar `cant_Intentos_Fallidos`) y `entregas-service` actualiza la parada a `ENTREGADA` o `FALLIDA`. |
+| **Falla parcial al iniciar recorrido (`PATCH /entregas/{id}/inicio`)** | Si falla la llamada en el segundo pedido, `entregas-service` mantiene `ENTREGA` en `PLANIFICADO` y `VEHICULO` en `DISPONIBLE`. Al reintentar el inicio, el primer pedido responde `200 OK` por idempotencia y se completa el segundo. |
+| **Corte de red al resolver parada (`PATCH /paradas/{id}/...`)** | `entregas-service` ejecuta hasta **2 reintentos** con backoff corto (`300 ms`, `600 ms`) usando la misma clave `codParada`. Si persiste el fallo, la parada queda en `PENDIENTE` y devuelve `503 Service Unavailable` al repartidor. Si `pedidos-service` ya había procesado el intento antes del corte, el reintento posterior es idempotente y no duplica `cant_Intentos_Fallidos`. |
 | **Planificación concurrente del mismo pedido** | Validación transaccional en `entregas-service` antes de insertar paradas: si `nro_Pedido` ya figura en una entrega `PLANIFICADO` o `EN_CURSO`, rechaza la segunda solicitud con `409 Conflict`. |

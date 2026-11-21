@@ -9,7 +9,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -65,17 +64,6 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.BAD_REQUEST, "SOLICITUD_INVALIDA", ex.getMessage(), request);
     }
 
-    @ExceptionHandler(AccessDeniedException.class)
-    public ResponseEntity<ErrorResponseDTO> handleAccessDenied(AccessDeniedException ex,
-                                                               HttpServletRequest request) {
-        return buildResponse(
-                HttpStatus.FORBIDDEN,
-                "ACCESO_DENEGADO",
-                "No posee permisos suficientes para acceder a este recurso.",
-                request
-        );
-    }
-
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponseDTO> handleUnexpectedException(Exception ex,
                                                                       HttpServletRequest request) {
@@ -88,10 +76,10 @@ public class GlobalExceptionHandler {
         );
     }
 
-    private ResponseEntity<ErrorResponseDTO> buildResponse(HttpStatus status,
-                                                           String code,
-                                                           String message,
-                                                           HttpServletRequest request) {
+    static ResponseEntity<ErrorResponseDTO> buildResponse(HttpStatus status,
+                                                          String code,
+                                                          String message,
+                                                          HttpServletRequest request) {
         String path = request.getQueryString() != null
                 ? request.getRequestURI() + "?" + request.getQueryString()
                 : request.getRequestURI();
