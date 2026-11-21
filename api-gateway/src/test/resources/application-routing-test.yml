@@ -11,6 +11,7 @@ spring:
                 - name: Path
                   args:
                     patterns.0: /api/pedidos/prueba
+                    patterns.1: /pedidos
                     matchTrailingSlash: false
             - id: entregas-test
               uri: ${llegoya.gateway.entregas-base-url}
@@ -19,6 +20,14 @@ spring:
                 - name: Path
                   args:
                     patterns.0: /api/entregas/prueba
+                    matchTrailingSlash: false
+            - id: entregas-planificacion-test
+              uri: ${llegoya.gateway.entregas-base-url}
+              predicates:
+                - Method=POST
+                - name: Path
+                  args:
+                    patterns.0: /entregas
                     matchTrailingSlash: false
             - id: pedidos-unavailable-test
               uri: ${test.unavailable-base-url}

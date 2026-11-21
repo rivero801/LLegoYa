@@ -39,6 +39,8 @@ class ApiGatewayApplicationTests {
     @ParameterizedTest
     @CsvSource({
         "POST, /api/pedidos/prueba",
+        "POST, /pedidos",
+        "POST, /entregas",
         "GET, /api/entregas/prueba",
         "POST, /api/pedidos/prueba-sin-destino",
         "GET, /v3/api-docs",

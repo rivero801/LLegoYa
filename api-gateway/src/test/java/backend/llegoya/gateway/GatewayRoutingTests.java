@@ -23,6 +23,7 @@ import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.ActiveProfiles;
@@ -91,28 +92,30 @@ class GatewayRoutingTests {
         }
     }
 
-    @Test
-    void forwardsPedidosMethodPathQueryAndBodyOnlyToPedidos() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {PEDIDOS_PATH, "/pedidos"})
+    void forwardsPedidosMethodPathQueryAndBodyOnlyToPedidos(String path) throws Exception {
         String query = "filtro=a%20b&tag=uno&tag=dos";
         String body = """
                 {"mensaje":"envío de prueba"}
                 """;
 
-        HttpResponse<String> response = send("POST", PEDIDOS_PATH + "?" + query, body);
+        HttpResponse<String> response = send("POST", path + "?" + query, body);
 
         assertThat(response.statusCode()).isEqualTo(201);
         assertThat(response.body()).isEqualTo("pedidos");
-        assertThat(PEDIDOS_REQUESTS).containsExactly(new ReceivedRequest("POST", PEDIDOS_PATH, query, body));
+        assertThat(PEDIDOS_REQUESTS).containsExactly(new ReceivedRequest("POST", path, query, body));
         assertThat(ENTREGAS_REQUESTS).isEmpty();
     }
 
-    @Test
-    void forwardsEntregasOnlyToEntregas() throws Exception {
-        HttpResponse<String> response = send("GET", ENTREGAS_PATH + "?pagina=2", "");
+    @ParameterizedTest
+    @CsvSource({"GET, " + ENTREGAS_PATH, "POST, /entregas"})
+    void forwardsEntregasOnlyToEntregas(String method, String path) throws Exception {
+        HttpResponse<String> response = send(method, path + "?pagina=2", "");
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body()).isEqualTo("entregas");
-        assertThat(ENTREGAS_REQUESTS).containsExactly(new ReceivedRequest("GET", ENTREGAS_PATH, "pagina=2", ""));
+        assertThat(ENTREGAS_REQUESTS).containsExactly(new ReceivedRequest(method, path, "pagina=2", ""));
         assertThat(PEDIDOS_REQUESTS).isEmpty();
     }
 
@@ -120,6 +123,9 @@ class GatewayRoutingTests {
     @CsvSource({
         "GET, /inexistente",
         "POST, /api/pedidos/inexistente",
+        "PATCH, /pedidos/123/inicio-ruta",
+        "PATCH, /pedidos/123/entrega",
+        "PATCH, /pedidos/123/intento-fallido",
         "GET, /api/pedidos/prueba",
         "POST, /api/entregas/prueba",
         "POST, /api/pedidos/prueba/",

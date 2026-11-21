@@ -78,9 +78,9 @@ En Linux, usá `sh mvnw` en lugar de `.\mvnw.cmd`. Pedidos y Entregas publican s
 
 ## API Gateway
 
-El Gateway WebFlux arranca en el puerto `8080` sin iniciar Pedidos, Entregas ni Keycloak. En la configuración inicial, la lista de operaciones permitidas está vacía. Toda solicitud a una ruta sin definir recibe HTTP `404` desde el Gateway.
+El Gateway WebFlux arranca en el puerto `8080` sin iniciar Pedidos, Entregas ni Keycloak. Toda solicitud a una ruta sin definir recibe HTTP `404` desde el Gateway.
 
-Los prefijos públicos previstos son `/api/pedidos` y `/api/entregas`. Cuando se acuerden los contratos REST, cada operación se declarará en `spring.cloud.gateway.server.webflux.routes` con su destino, método HTTP y path permitido. El path se conserva salvo que el contrato requiera una transformación explícita. Swagger, OpenAPI, Actuator y las rutas internas quedan fuera de la lista.
+T04 ya definió los contratos REST en `docs/CONTRATOS_INTERNOS.md` y `docs/MATRIZ_Y_SEGURIDAD.md`. En el `main` auditado (`758cf46`), Pedidos y Entregas todavía carecen de controladores de negocio. La configuración de producción mantiene `routes: []` y el descubrimiento automático desactivado. Para habilitar el reenvío real, primero deben existir los controladores y el equipo debe acordar el prefijo externo definitivo. Cada operación se declarará por destino, método HTTP y path permitido. Swagger, OpenAPI, Actuator y los comandos internos de Pedidos quedan fuera de la lista.
 
 | Variable | Destino local por defecto | Ejemplo en Docker Compose |
 |---|---|---|
@@ -97,7 +97,9 @@ Para verificar el Gateway y generar su JAR desde la raíz:
 java -jar api-gateway/target/api-gateway-0.0.1-SNAPSHOT.jar
 ```
 
-Las pruebas del Gateway usan dos servidores HTTP simulados en puertos dinámicos. Las rutas del perfil `routing-test` están bajo `src/test/resources` y quedan fuera del JAR. El reenvío con operaciones de negocio se verificará cuando existan los contratos y los endpoints correspondientes.
+Las pruebas del Gateway usan dos servidores HTTP simulados en puertos dinámicos. El perfil `routing-test` habilita rutas de prueba, incluidas `POST /pedidos` y `POST /entregas` de T04, para comprobar el reenvío. Con ese mismo perfil se comprueba que los tres `PATCH` internos de Pedidos devuelven `404` sin contactar a ningún simulador. El perfil se carga desde `src/test/resources` y queda fuera del JAR.
+
+Al integrar el MR !6 de Commons, conservá las pruebas HTTP de T10 y la comprobación de disponibilidad de los tipos de Commons. Esa comprobación puede quedar en una clase de prueba aparte para evitar duplicar las pruebas de arranque. Verificá que el Gateway siga arrancando en Netty y que Spring MVC quede fuera de su classpath.
 
 La lista controla qué tráfico reenvía el Gateway. T12 cubre JWT, roles y protección de los servicios. T36 debe publicar solo el puerto del Gateway para el tráfico externo del backend y mantener los puertos de Pedidos y Entregas en la red de Compose. Durante el desarrollo local, el acceso directo a `8081` y `8082` depende de cómo se inicien los servicios y de la red.
 
