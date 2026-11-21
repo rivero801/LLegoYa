@@ -1,0 +1,214 @@
+package backend.llegoya.entregas.repository;
+
+import backend.llegoya.entregas.entity.*;
+import backend.llegoya.entregas.entity.enums.EstadoEntrega;
+import backend.llegoya.entregas.entity.enums.EstadoParada;
+import backend.llegoya.entregas.entity.enums.EstadoVehiculo;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest
+@Transactional
+class EntregasRepositoryTests {
+
+    @Autowired
+    private DireccionRepository direccionRepository;
+
+    @Autowired
+    private EstadoRepository estadoRepository;
+
+    @Autowired
+    private DepositoRepository depositoRepository;
+
+    @Autowired
+    private VehiculoRepository vehiculoRepository;
+
+    @Autowired
+    private EntregaRepository entregaRepository;
+
+    @Autowired
+    private ParadaRepository paradaRepository;
+
+    @Autowired
+    private HistoricoEstadoEntregaRepository historicoEstadoEntregaRepository;
+
+    private Estado estadoVehiculoDisponible;
+    private Estado estadoVehiculoEnViaje;
+    private Estado estadoEntregaPlanificado;
+    private Estado estadoEntregaEnCurso;
+    private Estado estadoEntregaFinalizado;
+    private Estado estadoParadaPendiente;
+    private Estado estadoParadaEntregada;
+    private Estado estadoParadaFallida;
+
+    private Deposito depositoCentral;
+    private Deposito depositoInactivo;
+    private Direccion direccionDeposito;
+    private Direccion direccionDestino;
+
+    @BeforeEach
+    void setUp() {
+        // Inicializar estados de prueba
+        estadoVehiculoDisponible = estadoRepository.save(new Estado(null, EstadoVehiculo.DISPONIBLE.name(), "VEHICULO"));
+        estadoVehiculoEnViaje = estadoRepository.save(new Estado(null, EstadoVehiculo.EN_VIAJE.name(), "VEHICULO"));
+
+        estadoEntregaPlanificado = estadoRepository.save(new Estado(null, EstadoEntrega.PLANIFICADO.name(), "ENTREGA"));
+        estadoEntregaEnCurso = estadoRepository.save(new Estado(null, EstadoEntrega.EN_CURSO.name(), "ENTREGA"));
+        estadoEntregaFinalizado = estadoRepository.save(new Estado(null, EstadoEntrega.FINALIZADO.name(), "ENTREGA"));
+
+        estadoParadaPendiente = estadoRepository.save(new Estado(null, EstadoParada.PENDIENTE.name(), "PARADA"));
+        estadoParadaEntregada = estadoRepository.save(new Estado(null, EstadoParada.ENTREGADA.name(), "PARADA"));
+        estadoParadaFallida = estadoRepository.save(new Estado(null, EstadoParada.FALLIDA.name(), "PARADA"));
+
+        // Inicializar direcciones y depósitos
+        direccionDeposito = direccionRepository.save(new Direccion(
+                "Av. Colón", 1250, null, null, "Alberdi", "Córdoba", "Córdoba", "X5000", -31.4125, -64.1982
+        ));
+
+        direccionDestino = direccionRepository.save(new Direccion(
+                "Bv. San Juan", 650, "3", "B", "Nueva Córdoba", "Córdoba", "Córdoba", "X5000", -31.4201, -64.1888
+        ));
+
+        depositoCentral = depositoRepository.save(new Deposito("Depósito Central Córdoba", true, direccionDeposito));
+        depositoInactivo = depositoRepository.save(new Deposito("Depósito Secundario", false, direccionDeposito));
+    }
+
+    @Test
+    @DisplayName("Consulta de depósitos activos (activo = true)")
+    void testConsultarDepositosActivos() {
+        List<Deposito> activos = depositoRepository.findByActivoTrue();
+        assertEquals(1, activos.size());
+        assertEquals("Depósito Central Córdoba", activos.getFirst().getNombre());
+        assertTrue(activos.getFirst().getActivo());
+
+        assertTrue(depositoRepository.existsByIdDepositoAndActivoTrue(depositoCentral.getIdDeposito()));
+        assertFalse(depositoRepository.existsByIdDepositoAndActivoTrue(depositoInactivo.getIdDeposito()));
+    }
+
+    @Test
+    @DisplayName("Vehículos filtrados por estado y/o depósito")
+    void testVehiculosFiltradosPorEstadoYDeposito() {
+        Vehiculo v1 = vehiculoRepository.save(new Vehiculo("AA111BB", depositoCentral, estadoVehiculoDisponible, 1500.0, 10.0));
+        Vehiculo v2 = vehiculoRepository.save(new Vehiculo("AA222BB", depositoCentral, estadoVehiculoEnViaje, 2000.0, 15.0));
+
+        List<Vehiculo> disponibles = vehiculoRepository.findByEstado_Nombre("DISPONIBLE");
+        assertEquals(1, disponibles.size());
+        assertEquals("AA111BB", disponibles.getFirst().getCodMatricula());
+
+        List<Vehiculo> enCentral = vehiculoRepository.findByDeposito_IdDeposito(depositoCentral.getIdDeposito());
+        assertEquals(2, enCentral.size());
+
+        List<Vehiculo> disponiblesEnCentral = vehiculoRepository.findByEstado_NombreAndDeposito_IdDeposito("DISPONIBLE", depositoCentral.getIdDeposito());
+        assertEquals(1, disponiblesEnCentral.size());
+        assertEquals("AA111BB", disponiblesEnCentral.getFirst().getCodMatricula());
+
+        List<Vehiculo> opcionalEstadoSolo = vehiculoRepository.findByEstadoAndDepositoOpcionales("DISPONIBLE", null);
+        assertEquals(1, opcionalEstadoSolo.size());
+
+        List<Vehiculo> opcionalAmbos = vehiculoRepository.findByEstadoAndDepositoOpcionales("EN_VIAJE", depositoCentral.getIdDeposito());
+        assertEquals(1, opcionalAmbos.size());
+        assertEquals("AA222BB", opcionalAmbos.getFirst().getCodMatricula());
+    }
+
+    @Test
+    @DisplayName("Entregas filtradas por estado y paradas ordenadas por orden ascendente")
+    void testEntregasYParadasOrdenadas() {
+        Vehiculo vehiculo = vehiculoRepository.save(new Vehiculo("AE123BC", depositoCentral, estadoVehiculoDisponible, 1200.0, 8.0));
+
+        Entrega entrega = new Entrega(vehiculo, null, null);
+        entrega = entregaRepository.save(entrega);
+
+        // Registrar histórico vigente PLANIFICADO
+        HistoricoEstadoEntrega h1 = new HistoricoEstadoEntrega(entrega, estadoEntregaPlanificado, LocalDateTime.now(), null);
+        historicoEstadoEntregaRepository.save(h1);
+
+        // Crear paradas en desorden intencional (orden 3, luego 1, luego 2)
+        Parada p3 = new Parada(entrega, 103L, direccionDestino, estadoParadaPendiente, 3);
+        Parada p1 = new Parada(entrega, 101L, direccionDestino, estadoParadaPendiente, 1);
+        Parada p2 = new Parada(entrega, 102L, direccionDestino, estadoParadaPendiente, 2);
+
+        paradaRepository.save(p3);
+        paradaRepository.save(p1);
+        paradaRepository.save(p2);
+
+        // 1. Filtrar entregas por estado vigente actual
+        List<Entrega> planificadas = entregaRepository.findByEstadoActual("PLANIFICADO");
+        assertEquals(1, planificadas.size());
+        assertEquals(entrega.getIdEntrega(), planificadas.getFirst().getIdEntrega());
+
+        List<Entrega> enCurso = entregaRepository.findByEstadoActual("EN_CURSO");
+        assertTrue(enCurso.isEmpty());
+
+        // 2. Consultar paradas ordenadas por orden ascendente
+        List<Parada> paradasOrdenadas = paradaRepository.findByEntrega_IdEntregaOrderByOrdenAsc(entrega.getIdEntrega());
+        assertEquals(3, paradasOrdenadas.size());
+        assertEquals(1, paradasOrdenadas.get(0).getOrden());
+        assertEquals(101L, paradasOrdenadas.get(0).getNroPedido());
+        assertEquals(2, paradasOrdenadas.get(1).getOrden());
+        assertEquals(102L, paradasOrdenadas.get(1).getNroPedido());
+        assertEquals(3, paradasOrdenadas.get(2).getOrden());
+        assertEquals(103L, paradasOrdenadas.get(2).getNroPedido());
+    }
+
+    @Test
+    @DisplayName("Consulta anti doble-asignación (RN07) y conservación histórica 1:N de Parada")
+    void testConsultaAntiDobleAsignacionYRelacionHistorica() {
+        Vehiculo vehiculo = vehiculoRepository.save(new Vehiculo("AF999ZZ", depositoCentral, estadoVehiculoDisponible, 1000.0, 6.0));
+
+        // 1. Crear Entrega 1 en PLANIFICADO con Parada para el pedido 500
+        Entrega entrega1 = entregaRepository.save(new Entrega(vehiculo, LocalDateTime.now(), null));
+        HistoricoEstadoEntrega h1 = historicoEstadoEntregaRepository.save(
+                new HistoricoEstadoEntrega(entrega1, estadoEntregaPlanificado, LocalDateTime.now(), null)
+        );
+        Parada paradaIntento1 = paradaRepository.save(
+                new Parada(entrega1, 500L, direccionDestino, estadoParadaPendiente, 1)
+        );
+
+        // RN07: Debe detectar que pedido 500 ya está comprometido en entrega activa
+        assertTrue(paradaRepository.existsByNroPedidoInEntregaActiva(500L));
+        assertEquals(1, paradaRepository.findParadasActivasByNroPedido(500L).size());
+
+        // Para un pedido no asignado debe dar false
+        assertFalse(paradaRepository.existsByNroPedidoInEntregaActiva(999L));
+
+        // 2. Finalizar Entrega 1 (simular intento fallido y cierre de entrega)
+        h1.setFechaFin(LocalDateTime.now());
+        historicoEstadoEntregaRepository.save(h1);
+        historicoEstadoEntregaRepository.save(
+                new HistoricoEstadoEntrega(entrega1, estadoEntregaFinalizado, LocalDateTime.now(), null)
+        );
+        paradaIntento1.setEstado(estadoParadaFallida);
+        paradaRepository.save(paradaIntento1);
+
+        // Ahora la entrega 1 ya no está activa, por lo que el pedido 500 queda liberado
+        assertFalse(paradaRepository.existsByNroPedidoInEntregaActiva(500L));
+
+        // 3. Crear Entrega 2 y replanificar pedido 500 (segundo intento)
+        Entrega entrega2 = entregaRepository.save(new Entrega(vehiculo, LocalDateTime.now(), null));
+        historicoEstadoEntregaRepository.save(
+                new HistoricoEstadoEntrega(entrega2, estadoEntregaEnCurso, LocalDateTime.now(), null)
+        );
+        Parada paradaIntento2 = paradaRepository.save(
+                new Parada(entrega2, 500L, direccionDestino, estadoParadaPendiente, 1)
+        );
+
+        // Ahora el pedido 500 vuelve a estar comprometido en una entrega activa (EN_CURSO)
+        assertTrue(paradaRepository.existsByNroPedidoInEntregaActiva(500L));
+
+        // Verificar que ambas paradas históricas existen (Relación Pedido 1:N Parada histórica sin restricción UNIQUE)
+        List<Parada> historialPedido500 = paradaRepository.findByNroPedido(500L);
+        assertEquals(2, historialPedido500.size());
+        assertTrue(historialPedido500.stream().anyMatch(p -> p.getEstado().getNombre().equals("FALLIDA")));
+        assertTrue(historialPedido500.stream().anyMatch(p -> p.getEstado().getNombre().equals("PENDIENTE")));
+    }
+}
