@@ -2,8 +2,8 @@ package backend.llegoya.commons.dto;
 
 public record DireccionDTO(
         Integer idDireccion,
-        Integer altura,
         String calle,
+        Integer altura,
         String piso,
         String departamento,
         String barrio,

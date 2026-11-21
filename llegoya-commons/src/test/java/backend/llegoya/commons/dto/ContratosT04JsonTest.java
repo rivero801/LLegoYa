@@ -18,21 +18,21 @@ class ContratosT04JsonTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private static final DireccionDTO DIRECCION_DEPOSITO = new DireccionDTO(
-            10, 1250, "Av. Colón", null, null, "Alberdi", "Córdoba", "Córdoba", "X5000",
+            10, "Av. Colón", 1250, null, null, "Alberdi", "Córdoba", "Córdoba", "X5000",
             -31.4125, -64.1982);
     private static final DireccionDTO DESTINO_101 = new DireccionDTO(
-            88, 4320, "Av. Rafael Núñez", null, null, "Cerro de las Rosas", "Córdoba", "Córdoba", "X5009",
+            88, "Av. Rafael Núñez", 4320, null, null, "Cerro de las Rosas", "Córdoba", "Córdoba", "X5009",
             null, null);
     private static final DireccionDTO DESTINO_102 = new DireccionDTO(
-            89, 650, "Bv. San Juan", "3", "B", "Nueva Córdoba", "Córdoba", "Córdoba", "X5000",
+            89, "Bv. San Juan", 650, "3", "B", "Nueva Córdoba", "Córdoba", "Córdoba", "X5000",
             null, null);
     private static final ParadaPlanificadaDTO PARADA_501 = new ParadaPlanificadaDTO(
             501, 102, 1, "PENDIENTE",
-            new DireccionDTO(89, 650, "Bv. San Juan", "3", "B", "Nueva Córdoba", "Córdoba", "Córdoba",
+            new DireccionDTO(89, "Bv. San Juan", 650, "3", "B", "Nueva Córdoba", "Córdoba", "Córdoba",
                     "X5000", -31.4201, -64.1888));
     private static final ParadaPlanificadaDTO PARADA_502 = new ParadaPlanificadaDTO(
             502, 101, 2, "PENDIENTE",
-            new DireccionDTO(88, 4320, "Av. Rafael Núñez", null, null, "Cerro de las Rosas", "Córdoba",
+            new DireccionDTO(88, "Av. Rafael Núñez", 4320, null, null, "Cerro de las Rosas", "Córdoba",
                     "Córdoba", "X5009", -31.3662, -64.2345));
 
     @Test
