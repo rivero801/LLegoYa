@@ -17,6 +17,10 @@
       {
         "name": "REPARTIDOR",
         "description": "Ejecución de entregas"
+      },
+      {
+        "name": "INTERNAL_SERVICE",
+        "description": "Identidad técnica de los servicios LlegoYa"
       }
     ]
   },
@@ -27,6 +31,18 @@
         "ADMINISTRADOR",
         "OPERADOR_LOGISTICO",
         "REPARTIDOR"
+      ]
+    },
+    {
+      "client": "llegoya-interno",
+      "roles": [
+        "INTERNAL_SERVICE"
+      ]
+    },
+    {
+      "client": "llegoya-pedidos",
+      "roles": [
+        "INTERNAL_SERVICE"
       ]
     }
   ],
@@ -107,8 +123,82 @@
             "access.token.claim": "true",
             "id.token.claim": "false"
           }
+        },
+        {
+          "name": "Rol técnico",
+          "protocol": "openid-connect",
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "realm_access.roles",
+            "multivalued": "true",
+            "userinfo.token.claim": "false",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "protocolMapper": "oidc-usermodel-realm-role-mapper"
         }
       ]
+    },
+    {
+      "clientId": "llegoya-pedidos",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "basic"
+      ],
+      "optionalClientScopes": [],
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": false,
+      "serviceAccountsEnabled": true,
+      "redirectUris": [],
+      "webOrigins": [],
+      "protocolMappers": [
+        {
+          "name": "Audiencia llegoya-api-interna",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "llegoya-api-interna",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "Rol técnico",
+          "protocol": "openid-connect",
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "realm_access.roles",
+            "multivalued": "true",
+            "userinfo.token.claim": "false",
+            "id.token.claim": "false",
+            "jsonType.label": "String"
+          },
+          "protocolMapper": "oidc-usermodel-realm-role-mapper"
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "enabled": true,
+      "realmRoles": [
+        "INTERNAL_SERVICE"
+      ],
+      "username": "service-account-llegoya-interno",
+      "serviceAccountClientId": "llegoya-interno"
+    },
+    {
+      "enabled": true,
+      "realmRoles": [
+        "INTERNAL_SERVICE"
+      ],
+      "username": "service-account-llegoya-pedidos",
+      "serviceAccountClientId": "llegoya-pedidos"
     }
   ]
 }

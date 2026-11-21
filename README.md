@@ -11,7 +11,7 @@ El proyecto tiene un reactor Maven con tres aplicaciones Spring Boot y una bibli
 
 * **Servicio de Pedidos:** Gestiona el ciclo de vida de los pedidos, ABM de órdenes, almacenamiento de datos, control de peso/volumen y estados comerciales.
 * **Servicio de Entrega:** Administra la flota de vehículos, restricciones de carga, planificación de despachos y liquidación de resultados tras los viajes.
-* **API Gateway:** Punto de entrada previsto para el tráfico externo del backend, con enrutamiento explícito. La seguridad se incorpora en T12.
+* **API Gateway:** Punto de entrada al tráfico externo con enrutamiento explícito y autorización JWT.
 * **Seguridad (Identity Provider):** Integración con Keycloak para la autenticación y autorización mediante OpenID Connect (OIDC) y validación de tokens JWT basada en roles.
 * **Componente Común (JAR):** Incluye una dependencia Maven reutilizable compartida entre los microservicios funcionales.
 * **Persistencia:** Almacenamiento de pedidos, vehículos, despachos y paradas en un DBMS relacional.
@@ -31,7 +31,7 @@ El sistema prevé consumir información de las siguientes APIs públicas:
 ## Tecnologías del proyecto
 * **Base actual:** Java y Spring Boot.
 * **Documentación de API prevista:** OpenAPI / Swagger.
-* **Autenticación prevista:** Spring Security y Keycloak (OIDC / JWT).
+* **Autenticación:** Spring Security y Keycloak (OIDC / JWT).
 * **Despliegue previsto:** Docker Compose.
 
 ## Instalación y Despliegue
@@ -43,7 +43,7 @@ El sistema prevé consumir información de las siguientes APIs públicas:
 
 ## Módulos y desarrollo local
 
-El POM raíz agrupa los cuatro módulos y gestiona las versiones de sus dependencias. Las tres aplicaciones tienen arranque y prueba de contexto propios. Las funcionalidades de negocio y la seguridad se incorporan en tareas posteriores.
+El POM raíz agrupa los cuatro módulos y gestiona las versiones de sus dependencias. Las tres aplicaciones tienen arranque y prueba de contexto propios. La seguridad JWT se configura en los tres servicios HTTP. Los controladores de negocio se incorporan en sus tareas correspondientes.
 
 | Módulo | Responsabilidad | Puerto local |
 |---|---|---|
@@ -74,7 +74,7 @@ java -jar entregas-service/target/entregas-service-0.0.1-SNAPSHOT.jar
 java -jar api-gateway/target/api-gateway-0.0.1-SNAPSHOT.jar
 ```
 
-En Linux, usá `sh mvnw` en lugar de `.\mvnw.cmd`. Pedidos y Entregas publican su documento OpenAPI en `/v3/api-docs` y Swagger UI en `/swagger-ui.html` en sus respectivos puertos.
+En Linux, usá `sh mvnw` en lugar de `.\mvnw.cmd`. La política directa de Pedidos y Entregas deniega OpenAPI, Swagger UI y Actuator.
 
 ## API Gateway
 
@@ -120,7 +120,7 @@ java -jar api-gateway/target/api-gateway-0.0.1-SNAPSHOT.jar
 
 Las pruebas HTTP cargan las rutas del `application.yml` principal. Sustituyen únicamente las URL de destino por las de simuladores locales o por un puerto sin servicio para verificar el fallo de conexión. Cubren todas las operaciones de la tabla, el reenvío del método, path, query y cuerpo, las exclusiones sin reenvío y el timeout. Pedidos y Entregas todavía carecen de controladores de negocio en `main`, por lo que falta validar el funcionamiento de esas operaciones con los servicios reales.
 
-T12 debe incorporar la validación JWT y la autorización por usuario y rol conforme a T04. Hasta entonces, el Gateway reenvía las rutas de la tabla sin aplicar esos permisos. Mantené este entorno en desarrollo local, fuera de Internet. T36 debe definir el enlace del Gateway en el contenedor y publicar únicamente su puerto para el tráfico externo, con Pedidos y Entregas en la red interna de Compose.
+T12 aplica JWT y los permisos de T04 en el Gateway y en los servicios. El seguimiento admite acceso público. Consultá los perfiles, las variables de entorno y las pruebas en la [guía de seguridad JWT](docs/SEGURIDAD_JWT_T12.md). T36 debe definir el enlace del Gateway en el contenedor y publicar únicamente su puerto para el tráfico externo, con Pedidos y Entregas en la red interna de Compose.
 
 Al integrar el MR !6 de Commons, conservá las pruebas HTTP de T10 y la comprobación de disponibilidad de los tipos de Commons. Verificá que el Gateway siga usando Netty y que Spring MVC quede fuera de su classpath.
 

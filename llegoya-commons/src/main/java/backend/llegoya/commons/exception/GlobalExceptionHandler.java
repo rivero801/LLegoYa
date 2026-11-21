@@ -30,6 +30,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import backend.llegoya.commons.dto.ErrorResponseDTO;
 import backend.llegoya.commons.util.CorrelationIdContext;
+import backend.llegoya.commons.util.PublicRequestPath;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -225,7 +226,8 @@ public class GlobalExceptionHandler {
     private static String responsePath(HttpServletRequest request, String code) {
         String path = request.getRequestURI();
         String trackingPrefix = request.getContextPath() + "/seguimiento/";
-        if (path.startsWith(trackingPrefix) || request.getServletPath().startsWith("/seguimiento/")) {
+        if (!PublicRequestPath.sanitize(path, request.getContextPath()).equals(path)
+                || request.getServletPath().startsWith("/seguimiento/")) {
             return trackingPrefix + "{token}";
         }
         String query = request.getQueryString();
