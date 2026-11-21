@@ -60,6 +60,34 @@ class OsrmClientTest {
     }
 
     @Test
+    void rechazaTripNuloComoRespuestaIncompleta() {
+        server.expect(requestTo(org.hamcrest.Matchers.containsString("/trip/v1/driving/")))
+                .andRespond(withSuccess("""
+                        {"code":"Ok","trips":[null],
+                         "waypoints":[{"waypoint_index":0},{"waypoint_index":2},{"waypoint_index":1}]}
+                        """, MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> client.calcularRuta(origen(), destinos()))
+                .isInstanceOf(ExternalServiceUnavailableException.class)
+                .hasMessageContaining("incompleta");
+        server.verify();
+    }
+
+    @Test
+    void rechazaWaypointNuloComoRespuestaIncompleta() {
+        server.expect(requestTo(org.hamcrest.Matchers.containsString("/trip/v1/driving/")))
+                .andRespond(withSuccess("""
+                        {"code":"Ok","trips":[{"distance":12500.5,"duration":1430.2}],
+                         "waypoints":[{"waypoint_index":0},null,{"waypoint_index":1}]}
+                        """, MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> client.calcularRuta(origen(), destinos()))
+                .isInstanceOf(ExternalServiceUnavailableException.class)
+                .hasMessageContaining("incompleta");
+        server.verify();
+    }
+
+    @Test
     void rechazaIndicesDeParadasFueraDeRango() {
         server.expect(requestTo(org.hamcrest.Matchers.containsString("/trip/v1/driving/")))
                 .andRespond(withSuccess("""

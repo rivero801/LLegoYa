@@ -4,6 +4,7 @@ import backend.llegoya.commons.exception.ExternalServiceUnavailableException;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -63,7 +64,9 @@ public class OsrmClient {
     private RutaPlanificada convertir(OsrmTripResponse respuesta, int cantidadDestinos) {
         if (respuesta == null || !"Ok".equals(respuesta.code()) || respuesta.trips() == null
                 || respuesta.trips().size() != 1 || respuesta.waypoints() == null
-                || respuesta.waypoints().size() != cantidadDestinos + 1) {
+                || respuesta.waypoints().size() != cantidadDestinos + 1
+                || respuesta.trips().getFirst() == null
+                || respuesta.waypoints().stream().anyMatch(Objects::isNull)) {
             throw noDisponible("OSRM devolvió una respuesta incompleta para la planificación.", null);
         }
         OsrmTrip trip = respuesta.trips().getFirst();
