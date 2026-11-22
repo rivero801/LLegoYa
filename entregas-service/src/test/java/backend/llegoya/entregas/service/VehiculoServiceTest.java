@@ -81,18 +81,91 @@ class VehiculoServiceTest {
     @Test void cambiaEstadoYBloqueaMantenimientoConEntregaActiva() {
         Vehiculo vehiculo = vehiculo();
         when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(vehiculo));
-        when(estados.findByNombreAndAmbito("DE_BAJA", "VEHICULO"))
-                .thenReturn(Optional.of(new Estado(4, "DE_BAJA", "VEHICULO")));
+        when(estados.findByNombreAndAmbito("EN_MANTENIMIENTO", "VEHICULO"))
+                .thenReturn(Optional.of(new Estado(4, "EN_MANTENIMIENTO", "VEHICULO")));
         when(entregas.findByVehiculo_CodMatricula("AA111BB")).thenReturn(List.of());
         when(vehiculos.save(any(Vehiculo.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        assertThat(service.cambiarEstado("AA111BB", EstadoVehiculo.DE_BAJA).estado()).isEqualTo("DE_BAJA");
+        assertThat(service.cambiarEstado("AA111BB", EstadoVehiculo.EN_MANTENIMIENTO).estado())
+                .isEqualTo("EN_MANTENIMIENTO");
 
         Entrega activa = new Entrega(vehiculo, java.time.LocalDateTime.now(), null);
+        vehiculo.setEstado(new Estado(1, "DISPONIBLE", "VEHICULO"));
         activa.addHistorico(new backend.llegoya.entregas.entity.HistoricoEstadoEntrega(activa,
                 new Estado(8, "EN_CURSO", "ENTREGA"), java.time.LocalDateTime.now(), null));
         when(entregas.findByVehiculo_CodMatricula("AA111BB")).thenReturn(List.of(activa));
         assertThatThrownBy(() -> service.cambiarEstado("AA111BB", EstadoVehiculo.EN_MANTENIMIENTO))
                 .isInstanceOf(BusinessException.class);
+    }
+
+    @Test void rechazaCambioDeDisponibilidadConEntregaPlanificada() {
+        Vehiculo vehiculo = vehiculo();
+        when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(vehiculo));
+        Entrega activa = new Entrega(vehiculo, null, null);
+        activa.addHistorico(new backend.llegoya.entregas.entity.HistoricoEstadoEntrega(activa,
+                new Estado(7, "PLANIFICADO", "ENTREGA"), java.time.LocalDateTime.now(), null));
+        when(entregas.findByVehiculo_CodMatricula("AA111BB")).thenReturn(List.of(activa));
+        assertThatThrownBy(() -> service.cambiarEstado("AA111BB", EstadoVehiculo.EN_MANTENIMIENTO))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getStatus())
+                .isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+    }
+
+    @Test void permiteTransicionDeMantenimientoADisponible() {
+        Vehiculo vehiculo = new Vehiculo("AA111BB", deposito(1),
+                new Estado(4, "EN_MANTENIMIENTO", "VEHICULO"), 1200.0, 8.0);
+        when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(vehiculo));
+        when(estados.findByNombreAndAmbito("DISPONIBLE", "VEHICULO"))
+                .thenReturn(Optional.of(new Estado(1, "DISPONIBLE", "VEHICULO")));
+        when(entregas.findByVehiculo_CodMatricula("AA111BB")).thenReturn(List.of());
+        when(vehiculos.save(any(Vehiculo.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.cambiarEstado("AA111BB", EstadoVehiculo.DISPONIBLE).estado()).isEqualTo("DISPONIBLE");
+    }
+
+    @Test void rechazaSolicitudDeEstadoEnViajePorCambioDeDisponibilidad() {
+        assertThatThrownBy(() -> service.cambiarEstado("AA111BB", EstadoVehiculo.EN_VIAJE))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getStatus())
+                .isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+        verifyNoInteractions(vehiculos);
+    }
+
+    @Test void rechazaCambioDeDisponibilidadSiElVehiculoEstaEnViaje() {
+        Vehiculo vehiculo = new Vehiculo("AA111BB", deposito(1),
+                new Estado(2, "EN_VIAJE", "VEHICULO"), 1200.0, 8.0);
+        when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(vehiculo));
+        assertThatThrownBy(() -> service.cambiarEstado("AA111BB", EstadoVehiculo.DISPONIBLE))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getStatus())
+                .isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+        verifyNoInteractions(estados);
+    }
+
+    @Test void elegibilidadDeAsignacionRequiereEstadoDisponibleYSinEntregaActiva() {
+        Vehiculo disponible = vehiculo();
+        when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(disponible));
+        when(entregas.findByVehiculo_CodMatricula("AA111BB")).thenReturn(List.of());
+        assertThat(service.obtenerDisponibleParaAsignacion("AA111BB")).isSameAs(disponible);
+
+        for (String estado : List.of("EN_MANTENIMIENTO", "EN_VIAJE")) {
+            Vehiculo noDisponible = new Vehiculo("AA111BB", deposito(1), new Estado(2, estado, "VEHICULO"),
+                    1200.0, 8.0);
+            when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(noDisponible));
+            assertThatThrownBy(() -> service.obtenerDisponibleParaAsignacion("AA111BB"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getStatus())
+                    .isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+        }
+
+        when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(disponible));
+        Entrega activa = new Entrega(disponible, java.time.LocalDateTime.now(), null);
+        activa.addHistorico(new backend.llegoya.entregas.entity.HistoricoEstadoEntrega(activa,
+                new Estado(8, "PLANIFICADO", "ENTREGA"), java.time.LocalDateTime.now(), null));
+        when(entregas.findByVehiculo_CodMatricula("AA111BB")).thenReturn(List.of(activa));
+        assertThatThrownBy(() -> service.obtenerDisponibleParaAsignacion("AA111BB"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getStatus())
+                .isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
     }
 
     private void configurarAlta() {

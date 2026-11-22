@@ -59,6 +59,6 @@ public class VehiculoController {
     @PatchMapping("/{matricula}/baja")
     @PreAuthorize("hasRole('OPERADOR_LOGISTICO')")
     public VehiculoDTO darDeBaja(@PathVariable String matricula) {
-        return vehiculoService.cambiarEstado(matricula, EstadoVehiculo.DE_BAJA);
+        return vehiculoService.darDeBaja(matricula);
     }
 }

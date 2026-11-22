@@ -94,12 +94,44 @@ public class VehiculoService {
     }
 
     public VehiculoDTO cambiarEstado(String matricula, EstadoVehiculo nuevoEstado) {
+        if (nuevoEstado != EstadoVehiculo.DISPONIBLE && nuevoEstado != EstadoVehiculo.EN_MANTENIMIENTO) {
+            throw conflicto("La disponibilidad solo permite DISPONIBLE o EN_MANTENIMIENTO.");
+        }
         Vehiculo vehiculo = buscar(matricula);
-        if ((nuevoEstado == EstadoVehiculo.DE_BAJA || nuevoEstado == EstadoVehiculo.EN_MANTENIMIENTO)
-                && tieneEntregaActiva(matricula)) {
-            throw conflicto("No se puede cambiar a " + nuevoEstado + " un vehículo con una entrega activa.");
+        String estadoActual = vehiculo.getEstado().getNombre();
+        boolean transicionPermitida = ("DISPONIBLE".equals(estadoActual)
+                && nuevoEstado == EstadoVehiculo.EN_MANTENIMIENTO)
+                || ("EN_MANTENIMIENTO".equals(estadoActual) && nuevoEstado == EstadoVehiculo.DISPONIBLE);
+        if (!transicionPermitida) {
+            throw conflicto("La transición de " + estadoActual + " a " + nuevoEstado + " no está permitida.");
+        }
+        if (tieneEntregaActiva(matricula)) {
+            throw conflicto("No se puede cambiar la disponibilidad de un vehículo con una entrega activa.");
         }
         vehiculo.setEstado(buscarEstado(nuevoEstado));
+        return mapper.toDto(vehiculoRepository.save(vehiculo));
+    }
+
+    @Transactional(readOnly = true)
+    public Vehiculo obtenerDisponibleParaAsignacion(String matricula) {
+        Vehiculo vehiculo = buscar(matricula);
+        if (!EstadoVehiculo.DISPONIBLE.name().equals(vehiculo.getEstado().getNombre())) {
+            throw conflicto("El vehículo " + matricula + " no está disponible para asignación.");
+        }
+        if (tieneEntregaActiva(matricula)) {
+            throw conflicto("El vehículo " + matricula + " ya tiene una entrega activa asignada.");
+        }
+        return vehiculo;
+    }
+
+    public VehiculoDTO darDeBaja(String matricula) {
+        Vehiculo vehiculo = buscar(matricula);
+        String estadoActual = vehiculo.getEstado().getNombre();
+        if ((!"DISPONIBLE".equals(estadoActual) && !"EN_MANTENIMIENTO".equals(estadoActual))
+                || tieneEntregaActiva(matricula)) {
+            throw conflicto("No se puede dar de baja un vehículo en viaje o comprometido en una entrega.");
+        }
+        vehiculo.setEstado(buscarEstado(EstadoVehiculo.DE_BAJA));
         return mapper.toDto(vehiculoRepository.save(vehiculo));
     }
 
