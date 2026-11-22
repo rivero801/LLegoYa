@@ -101,6 +101,7 @@ class EntregasSecurityTests {
         "GET, /entregas/70, OPERATOR_OR_DRIVER",
         "GET, /entregas/70/ruta, OPERATOR_OR_DRIVER",
         "GET, /entregas/70/paradas, OPERATOR_OR_DRIVER",
+        "GET, /paradas, OPERATOR_OR_DRIVER",
         "GET, /paradas/501, OPERATOR_OR_DRIVER",
         "PATCH, /entregas/70/cierre, OPERATOR_OR_DRIVER",
         "PATCH, /entregas/70/inicio, DRIVER",

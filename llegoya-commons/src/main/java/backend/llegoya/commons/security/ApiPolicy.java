@@ -46,6 +46,7 @@ public final class ApiPolicy {
         entregas("GET", "/entregas/{id}", Access.OPERATOR_OR_DRIVER),
         entregas("GET", "/entregas/{id}/ruta", Access.OPERATOR_OR_DRIVER),
         entregas("GET", "/entregas/{id}/paradas", Access.OPERATOR_OR_DRIVER),
+        entregas("GET", "/paradas", Access.OPERATOR_OR_DRIVER),
         entregas("GET", "/paradas/{id}", Access.OPERATOR_OR_DRIVER),
         entregas("PATCH", "/entregas/{id}/cierre", Access.OPERATOR_OR_DRIVER),
         entregas("PATCH", "/entregas/{id}/inicio", Access.DRIVER),

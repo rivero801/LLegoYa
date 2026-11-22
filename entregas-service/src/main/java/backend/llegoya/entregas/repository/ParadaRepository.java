@@ -11,6 +11,17 @@ import java.util.List;
 @Repository
 public interface ParadaRepository extends JpaRepository<Parada, Integer> {
 
+    @Query("""
+        SELECT p FROM Parada p
+        WHERE (:idEntrega IS NULL OR p.entrega.idEntrega = :idEntrega)
+          AND (:nombreEstado IS NULL OR UPPER(p.estado.nombre) = UPPER(:nombreEstado))
+          AND (:nroPedido IS NULL OR p.nroPedido = :nroPedido)
+        ORDER BY p.entrega.idEntrega ASC, p.orden ASC
+    """)
+    List<Parada> findByFiltros(@Param("idEntrega") Integer idEntrega,
+                               @Param("nombreEstado") String nombreEstado,
+                               @Param("nroPedido") Integer nroPedido);
+
     /**
      * Consulta de paradas pertenecientes a una entrega ordenadas por orden ascendente.
      */
