@@ -11,12 +11,15 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
+import java.util.Objects;
 
 @Entity
 @Table(name = "comando_aplicado")
 public class ComandoPedidoAplicado {
 
     public static final String TIPO_INTENTO_FALLIDO = "INTENTO_FALLIDO";
+    public static final String TIPO_INICIO_RUTA = "INICIO_RUTA";
+    public static final String TIPO_ENTREGA = "ENTREGA";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -39,16 +42,19 @@ public class ComandoPedidoAplicado {
     @Column(name = "clave_idempotencia", nullable = false, length = 100)
     private String claveIdempotencia;
 
-    @Column(name = "motivo", nullable = false, columnDefinition = "text")
+    @Column(name = "motivo", columnDefinition = "text")
     private String motivo;
 
-    @Column(name = "fecha_intento", nullable = false)
+    @Column(name = "fecha_intento")
     private Instant fechaIntento;
+
+    @Column(name = "fecha_entrega")
+    private Instant fechaEntrega;
 
     @Column(name = "estado_resultado", nullable = false, length = 50)
     private String estadoResultado;
 
-    @Column(name = "cant_intentos_resultado", nullable = false)
+    @Column(name = "cant_intentos_resultado")
     private Integer cantIntentosResultado;
 
     @Column(name = "fecha_aplicacion", nullable = false)
@@ -68,8 +74,25 @@ public class ComandoPedidoAplicado {
         this.claveIdempotencia = claveIdempotencia;
         this.motivo = motivo;
         this.fechaIntento = fechaIntento;
+        this.fechaEntrega = null;
         this.estadoResultado = estadoResultado;
         this.cantIntentosResultado = cantIntentosResultado;
+        this.fechaAplicacion = fechaAplicacion;
+    }
+
+    public ComandoPedidoAplicado(String tipo, Integer codParada, Pedido pedido, Integer idEntrega,
+                                 String claveIdempotencia, Instant fechaEntrega,
+                                 String estadoResultado, Instant fechaAplicacion) {
+        this.tipo = tipo;
+        this.codParada = codParada;
+        this.pedido = pedido;
+        this.idEntrega = idEntrega;
+        this.claveIdempotencia = claveIdempotencia;
+        this.motivo = null;
+        this.fechaIntento = null;
+        this.fechaEntrega = fechaEntrega;
+        this.estadoResultado = estadoResultado;
+        this.cantIntentosResultado = null;
         this.fechaAplicacion = fechaAplicacion;
     }
 
@@ -81,16 +104,38 @@ public class ComandoPedidoAplicado {
     public String getClaveIdempotencia() { return claveIdempotencia; }
     public String getMotivo() { return motivo; }
     public Instant getFechaIntento() { return fechaIntento; }
+    public Instant getFechaEntrega() { return fechaEntrega; }
     public String getEstadoResultado() { return estadoResultado; }
     public Integer getCantIntentosResultado() { return cantIntentosResultado; }
     public Instant getFechaAplicacion() { return fechaAplicacion; }
 
     public boolean representaMismoComando(Integer nroPedido, Integer idEntrega, String clave,
                                           String motivo, Instant fechaIntento) {
-        return pedido.getNroPedido().equals(nroPedido)
-                && this.idEntrega.equals(idEntrega)
-                && claveIdempotencia.equals(clave)
-                && this.motivo.equals(motivo)
-                && this.fechaIntento.equals(fechaIntento);
+        return TIPO_INTENTO_FALLIDO.equals(tipo)
+                && pedido != null
+                && Objects.equals(pedido.getNroPedido(), nroPedido)
+                && Objects.equals(this.idEntrega, idEntrega)
+                && Objects.equals(claveIdempotencia, clave)
+                && Objects.equals(this.motivo, motivo)
+                && Objects.equals(this.fechaIntento, fechaIntento);
+    }
+
+    public boolean representaMismoInicioRuta(Integer nroPedido, Integer idEntrega, String clave) {
+        return TIPO_INICIO_RUTA.equals(tipo)
+                && pedido != null
+                && Objects.equals(pedido.getNroPedido(), nroPedido)
+                && Objects.equals(this.idEntrega, idEntrega)
+                && Objects.equals(claveIdempotencia, clave);
+    }
+
+    public boolean representaMismaEntrega(Integer nroPedido, Integer idEntrega, String clave,
+                                           Integer codParada, Instant fechaEntrega) {
+        return TIPO_ENTREGA.equals(tipo)
+                && pedido != null
+                && Objects.equals(pedido.getNroPedido(), nroPedido)
+                && Objects.equals(this.idEntrega, idEntrega)
+                && Objects.equals(this.codParada, codParada)
+                && Objects.equals(claveIdempotencia, clave)
+                && Objects.equals(this.fechaEntrega, fechaEntrega);
     }
 }

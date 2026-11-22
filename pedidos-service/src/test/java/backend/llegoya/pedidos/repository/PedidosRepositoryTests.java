@@ -1,6 +1,7 @@
 package backend.llegoya.pedidos.repository;
 
 import backend.llegoya.pedidos.entity.Direccion;
+import backend.llegoya.pedidos.entity.ComandoPedidoAplicado;
 import backend.llegoya.pedidos.entity.Estado;
 import backend.llegoya.pedidos.entity.HistoricoEstadoPedido;
 import backend.llegoya.pedidos.entity.Pedido;
@@ -14,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -33,6 +35,9 @@ class PedidosRepositoryTests {
 
     @Autowired
     private HistoricoEstadoPedidoRepository historicoRepository;
+
+    @Autowired
+    private ComandoPedidoAplicadoRepository comandoRepository;
 
     private Estado pendiente;
     private Estado enRuta;
@@ -102,5 +107,29 @@ class PedidosRepositoryTests {
                 .get()
                 .extracting(h -> h.getEstado().getNombre())
                 .isEqualTo("EN_RUTA");
+    }
+
+    @Test
+    void storesDifferentCommandTypesForTheSameStop() {
+        Instant inicioRuta = Instant.now().minusSeconds(60);
+        Instant fechaEntrega = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        Direccion direccion = direccionRepository.save(new Direccion(
+                "Calle Comandos", 77, null, null, null, "Centro", "Cordoba", "5000", -31.4, -64.2));
+        Pedido pedido = new Pedido(4, direccion, "Ana Sosa", 1.0, 0.02,
+                8000.0, false, "token-comandos-t19", inicioRuta.minusSeconds(300));
+        pedido.addHistorico(new HistoricoEstadoPedido(enRuta, inicioRuta, null));
+        Pedido guardado = pedidoRepository.saveAndFlush(pedido);
+
+        comandoRepository.saveAndFlush(new ComandoPedidoAplicado(ComandoPedidoAplicado.TIPO_INICIO_RUTA,
+                990001, guardado, 880001, "parada-990001-inicio-ruta", null, "EN_RUTA", inicioRuta));
+        comandoRepository.saveAndFlush(new ComandoPedidoAplicado(ComandoPedidoAplicado.TIPO_ENTREGA,
+                990001, guardado, 880001, "parada-990001-entrega", fechaEntrega, "ENTREGADO", fechaEntrega));
+
+        assertThat(comandoRepository.findByCodParadaAndTipo(990001, ComandoPedidoAplicado.TIPO_INICIO_RUTA))
+                .isPresent();
+        assertThat(comandoRepository.findByCodParadaAndTipo(990001, ComandoPedidoAplicado.TIPO_ENTREGA))
+                .get()
+                .extracting(ComandoPedidoAplicado::getFechaEntrega)
+                .isEqualTo(fechaEntrega);
     }
 }

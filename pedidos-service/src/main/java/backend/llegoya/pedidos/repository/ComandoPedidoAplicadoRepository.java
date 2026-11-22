@@ -9,5 +9,10 @@ public interface ComandoPedidoAplicadoRepository extends JpaRepository<ComandoPe
 
     Optional<ComandoPedidoAplicado> findByCodParadaAndTipo(Integer codParada, String tipo);
 
+    Optional<ComandoPedidoAplicado> findByPedido_NroPedidoAndTipo(Integer nroPedido, String tipo);
+
+    Optional<ComandoPedidoAplicado> findByPedido_NroPedidoAndIdEntregaAndTipo(
+            Integer nroPedido, Integer idEntrega, String tipo);
+
     boolean existsByCodParadaAndTipo(Integer codParada, String tipo);
 }

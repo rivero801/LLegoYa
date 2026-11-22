@@ -3,6 +3,8 @@ package backend.llegoya.pedidos.api;
 import backend.llegoya.commons.dto.PedidoResumenDTO;
 import backend.llegoya.commons.dto.IntentoFallidoRequestDTO;
 import backend.llegoya.commons.dto.ResultadoIntentoPedidoDTO;
+import backend.llegoya.commons.dto.ConfirmarEntregaRequestDTO;
+import backend.llegoya.commons.dto.InicioRutaRequestDTO;
 import backend.llegoya.commons.exception.BusinessException;
 import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.pedidos.service.PedidoService;
@@ -63,6 +65,58 @@ public class PedidoController {
         return pedidoService.cancelar(id);
     }
 
+    @PatchMapping("/pedidos/{id}/inicio-ruta")
+    @PreAuthorize("hasRole('INTERNAL_SERVICE')")
+    @Operation(summary = "Notificar el inicio de ruta de un pedido")
+    public PedidoResponse iniciarRuta(
+            @PathVariable @Positive Integer id,
+            @RequestHeader(value = "X-Idempotency-Key", required = false) String claveIdempotencia,
+            @Valid @RequestBody InicioRutaRequestDTO request) {
+        validarComandoInicio(request, claveIdempotencia);
+        return pedidoService.iniciarRuta(id, request.idEntrega(), request.codParada(), claveIdempotencia);
+    }
+
+    @PatchMapping("/pedidos/{id}/entrega")
+    @PreAuthorize("hasRole('INTERNAL_SERVICE')")
+    @Operation(summary = "Confirmar la entrega exitosa de un pedido")
+    public PedidoResponse confirmarEntrega(
+            @PathVariable @Positive Integer id,
+            @RequestHeader(value = "X-Idempotency-Key", required = false) String claveIdempotencia,
+            @Valid @RequestBody ConfirmarEntregaRequestDTO request) {
+        validarComandoEntrega(request, claveIdempotencia);
+        return pedidoService.confirmarEntrega(id, request.idEntrega(), request.codParada(),
+                request.fechaEntrega(), claveIdempotencia);
+    }
+
+    private void validarComandoInicio(InicioRutaRequestDTO request, String claveIdempotencia) {
+        if (request == null || request.idEntrega() == null || request.idEntrega() <= 0
+                || request.codParada() == null || request.codParada() <= 0) {
+            throw solicitudInternaInvalida("idEntrega y codParada deben ser enteros positivos.");
+        }
+        validarClaveIdempotencia(claveIdempotencia,
+                "parada-" + request.codParada() + "-inicio-ruta");
+    }
+
+    private void validarComandoEntrega(ConfirmarEntregaRequestDTO request, String claveIdempotencia) {
+        if (request == null || request.idEntrega() == null || request.idEntrega() <= 0
+                || request.codParada() == null || request.codParada() <= 0
+                || request.fechaEntrega() == null) {
+            throw solicitudInternaInvalida("idEntrega, codParada y fechaEntrega son obligatorios.");
+        }
+        validarClaveIdempotencia(claveIdempotencia,
+                "parada-" + request.codParada() + "-entrega");
+    }
+
+    private void validarClaveIdempotencia(String recibida, String esperada) {
+        if (!esperada.equals(recibida)) {
+            throw solicitudInternaInvalida("X-Idempotency-Key no coincide con la parada y operación.");
+        }
+    }
+
+    private BusinessException solicitudInternaInvalida(String mensaje) {
+        return new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.SOLICITUD_INVALIDA, mensaje);
+    }
+
     @PatchMapping("/pedidos/{id}/intento-fallido")
     @PreAuthorize("hasRole('INTERNAL_SERVICE')")
     @Operation(summary = "Registrar un intento de entrega fallido",
@@ -78,22 +132,25 @@ public class PedidoController {
         return pedidoService.registrarIntentoFallido(id, request, claveIdempotencia);
     }
 
-    @GetMapping("/pedidos")
-    @Operation(summary = "Consultar pedidos", description = "Permite filtrar por estado y/o depósito. La variante ids se reserva para consultas internas por lote.")
-    public ResponseEntity<?> buscar(@RequestParam(required = false) String estado,
-                                    @RequestParam(required = false) @Positive Integer idDeposito,
-                                    @RequestParam(required = false) String ids) {
-        if (ids != null) {
-            if (estado != null || idDeposito != null) {
-                throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.PARAMETRO_IDS_INVALIDO,
-                        "El parámetro ids no se puede combinar con los filtros estado o idDeposito.");
-            }
-            List<PedidoResumenDTO> pedidos = pedidoService.buscarPorIds(ids);
-            return ResponseEntity.ok(pedidos);
+    @GetMapping(value = "/pedidos", params = "ids")
+    @PreAuthorize("hasRole('INTERNAL_SERVICE')")
+    @Operation(summary = "Consultar lote de pedidos")
+    public List<PedidoResumenDTO> buscarPorIds(@RequestParam String ids,
+                                               @RequestParam(required = false) String estado,
+                                               @RequestParam(required = false) @Positive Integer idDeposito) {
+        if (estado != null || idDeposito != null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.PARAMETRO_IDS_INVALIDO,
+                    "El parametro ids no se puede combinar con los filtros estado o idDeposito.");
         }
-        return ResponseEntity.ok(pedidoService.buscar(estado, idDeposito));
+        return pedidoService.buscarPorIds(ids);
     }
 
+    @GetMapping(value = "/pedidos", params = "!ids")
+    @Operation(summary = "Consultar pedidos", description = "Permite filtrar por estado y/o deposito.")
+    public ResponseEntity<?> buscar(@RequestParam(required = false) String estado,
+                                    @RequestParam(required = false) @Positive Integer idDeposito) {
+        return ResponseEntity.ok(pedidoService.buscar(estado, idDeposito));
+    }
     @GetMapping("/pedidos/{id}")
     @Operation(summary = "Consultar un pedido por número")
     public PedidoResponse buscarPorId(@PathVariable @Positive Integer id) {
