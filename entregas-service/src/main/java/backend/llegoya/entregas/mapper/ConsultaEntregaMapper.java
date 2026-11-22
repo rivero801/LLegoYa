@@ -23,12 +23,14 @@ public class ConsultaEntregaMapper {
         var deposito = vehiculo.getDeposito();
         return new EntregaDetalleDTO(entrega.getIdEntrega(), estado(entrega), vehiculo.getCodMatricula(),
                 deposito.getIdDeposito(), deposito.getNombre(), entrega.getFechaInicio(), entrega.getFechaFin(),
+                entrega.getDistanciaMetros(), entrega.getDuracionSegundos(),
                 toParadasRuta(entrega.getParadas()));
     }
 
     public EntregaRutaDTO toRuta(Entrega entrega) {
         return new EntregaRutaDTO(entrega.getIdEntrega(), estado(entrega),
-                entrega.getVehiculo().getCodMatricula(), toParadasRuta(entrega.getParadas()));
+                entrega.getVehiculo().getCodMatricula(), entrega.getDistanciaMetros(), entrega.getDuracionSegundos(),
+                toParadasRuta(entrega.getParadas()));
     }
 
     public ParadaConsultaDTO toParada(Parada parada) {
@@ -45,7 +47,8 @@ public class ConsultaEntregaMapper {
         return paradas.stream().sorted(Comparator.comparing(Parada::getOrden,
                         Comparator.nullsLast(Integer::compareTo)))
                 .map(parada -> new ParadaRutaDTO(parada.getCodParada(), parada.getOrden(),
-                        parada.getNroPedido(), parada.getIdDireccion(), parada.getEstado().getNombre()))
+                        parada.getNroPedido(), parada.getIdDireccion(), parada.getEstado().getNombre(),
+                        parada.getDistanciaTramoMetros(), parada.getDuracionTramoSegundos()))
                 .toList();
     }
 

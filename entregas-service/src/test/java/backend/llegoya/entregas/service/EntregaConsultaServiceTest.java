@@ -41,16 +41,45 @@ class EntregaConsultaServiceTest {
 
     @Test void detalleYRutaOrdenanParadasYExponenEstadoVehiculoDeposito() {
         Entrega entrega = entrega();
+        entrega.setDistanciaMetros(12500.5);
+        entrega.setDuracionSegundos(1800.0);
+        entrega.getParadas().get(0).setDistanciaTramoMetros(6000.25);
+        entrega.getParadas().get(0).setDuracionTramoSegundos(850.0);
         when(entregas.findByIdWithParadasOrdenadas(4)).thenReturn(Optional.of(entrega));
 
         var detalle = service.obtener(4);
         assertThat(detalle.estado()).isEqualTo("EN_CURSO");
         assertThat(detalle.matricula()).isEqualTo("AA111BB");
         assertThat(detalle.depositoId()).isEqualTo(7);
+        assertThat(detalle.distanciaMetros()).isEqualTo(12500.5);
+        assertThat(detalle.duracionSegundos()).isEqualTo(1800.0);
         assertThat(detalle.paradas()).extracting(p -> p.orden()).containsExactly(1, 2);
         assertThat(detalle.paradas()).extracting(p -> p.nroPedido()).containsExactly(101, 102);
-        assertThat(service.ruta(4).paradas()).extracting(p -> p.orden()).containsExactly(1, 2);
+        assertThat(detalle.paradas().get(1).distanciaTramoMetros()).isEqualTo(6000.25);
+        assertThat(detalle.paradas().get(1).duracionTramoSegundos()).isEqualTo(850.0);
+        var ruta = service.ruta(4);
+        assertThat(ruta.distanciaMetros()).isEqualTo(12500.5);
+        assertThat(ruta.duracionSegundos()).isEqualTo(1800.0);
+        assertThat(ruta.paradas()).extracting(p -> p.orden()).containsExactly(1, 2);
         assertThat(service.paradas(4)).extracting(p -> p.orden()).containsExactly(1, 2);
+    }
+
+    @Test void detalleYRutaMantienenMetricasNulasAntesDePlanificarRuta() {
+        Entrega entrega = entrega();
+        when(entregas.findByIdWithParadasOrdenadas(4)).thenReturn(Optional.of(entrega));
+
+        var detalle = service.obtener(4);
+        var ruta = service.ruta(4);
+
+        assertThat(detalle.distanciaMetros()).isNull();
+        assertThat(detalle.duracionSegundos()).isNull();
+        assertThat(detalle.paradas()).extracting(p -> p.distanciaTramoMetros()).containsOnlyNulls();
+        assertThat(detalle.paradas()).extracting(p -> p.duracionTramoSegundos()).containsOnlyNulls();
+        assertThat(ruta.distanciaMetros()).isNull();
+        assertThat(ruta.duracionSegundos()).isNull();
+        assertThat(ruta.paradas()).extracting(p -> p.orden()).containsExactly(1, 2);
+        assertThat(ruta.paradas()).extracting(p -> p.distanciaTramoMetros()).containsOnlyNulls();
+        assertThat(ruta.paradas()).extracting(p -> p.duracionTramoSegundos()).containsOnlyNulls();
     }
 
     @Test void entregaInexistenteDevuelve404() {

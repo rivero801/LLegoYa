@@ -77,6 +77,8 @@ erDiagram
         String cod_Matricula FK
         DateTime fecha_Inicio
         DateTime fecha_Fin
+        Double distancia_Metros
+        Double duracion_Segundos
     }
 
     PARADA {
@@ -86,6 +88,8 @@ erDiagram
         Integer id_Direccion FK
         Integer id_Estado FK
         Integer orden
+        Double distancia_Tramo_Metros
+        Double duracion_Tramo_Segundos
     }
 
     HISTORICO_ESTADO_PEDIDO {

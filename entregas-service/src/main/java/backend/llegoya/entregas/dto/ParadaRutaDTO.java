@@ -5,5 +5,7 @@ public record ParadaRutaDTO(
         Integer orden,
         Integer nroPedido,
         Integer idDireccion,
-        String estado
+        String estado,
+        Double distanciaTramoMetros,
+        Double duracionTramoSegundos
 ) {}

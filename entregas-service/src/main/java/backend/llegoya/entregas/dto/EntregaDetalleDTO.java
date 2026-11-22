@@ -11,5 +11,7 @@ public record EntregaDetalleDTO(
         String depositoNombre,
         LocalDateTime fechaInicio,
         LocalDateTime fechaFin,
+        Double distanciaMetros,
+        Double duracionSegundos,
         List<ParadaRutaDTO> paradas
 ) {}
