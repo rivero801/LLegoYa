@@ -102,6 +102,9 @@ class PedidosRepositoryTests {
                 .hasSize(2)
                 .extracting(h -> h.getEstado().getNombre())
                 .containsExactly("EN_RUTA", "PENDIENTE");
+        assertThat(historicoRepository.findByPedido_NroPedidoOrderByFechaInicioAsc(guardado.getNroPedido()))
+                .extracting(h -> h.getEstado().getNombre())
+                .containsExactly("PENDIENTE", "EN_RUTA");
         assertThat(historicoRepository.findFirstByPedido_NroPedidoAndFechaFinIsNull(guardado.getNroPedido()))
                 .isPresent()
                 .get()

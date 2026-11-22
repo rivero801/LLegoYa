@@ -151,6 +151,15 @@ public class PedidoController {
                                     @RequestParam(required = false) @Positive Integer idDeposito) {
         return ResponseEntity.ok(pedidoService.buscar(estado, idDeposito));
     }
+
+    @GetMapping("/pedidos/{id}/historial-estados")
+    @PreAuthorize("hasRole('OPERADOR_LOGISTICO')")
+    @Operation(summary = "Consultar el historial de estados de un pedido",
+            description = "Devuelve estados y fechas en orden cronologico, sin datos personales del destinatario.")
+    public List<HistorialEstadoPedidoResponse> historialEstados(@PathVariable @Positive Integer id) {
+        return pedidoService.historialEstados(id);
+    }
+
     @GetMapping("/pedidos/{id}")
     @Operation(summary = "Consultar un pedido por número")
     public PedidoResponse buscarPorId(@PathVariable @Positive Integer id) {

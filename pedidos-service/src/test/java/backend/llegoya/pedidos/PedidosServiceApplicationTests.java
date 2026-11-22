@@ -9,6 +9,7 @@ import backend.llegoya.commons.exception.GlobalExceptionHandler;
 import backend.llegoya.commons.filter.CorrelationIdFilter;
 import backend.llegoya.pedidos.client.DepositoClient;
 import backend.llegoya.pedidos.repository.PedidoRepository;
+import backend.llegoya.pedidos.repository.HistoricoEstadoPedidoRepository;
 import backend.llegoya.pedidos.service.PedidoWriter;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -20,6 +21,9 @@ class PedidosServiceApplicationTests {
 
     @MockitoBean
     private PedidoRepository pedidoRepository;
+
+    @MockitoBean
+    private HistoricoEstadoPedidoRepository historicoEstadoPedidoRepository;
 
     @MockitoBean
     private DepositoClient depositoClient;

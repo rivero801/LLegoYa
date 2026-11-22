@@ -9,6 +9,7 @@ import backend.llegoya.pedidos.entity.Estado;
 import backend.llegoya.pedidos.entity.HistoricoEstadoPedido;
 import backend.llegoya.pedidos.entity.Pedido;
 import backend.llegoya.pedidos.repository.PedidoRepository;
+import backend.llegoya.pedidos.repository.HistoricoEstadoPedidoRepository;
 import backend.llegoya.pedidos.service.PedidoWriter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -69,6 +70,9 @@ class PedidoApiT15HttpTest {
 
     @MockitoBean
     private PedidoRepository pedidoRepository;
+
+    @MockitoBean
+    private HistoricoEstadoPedidoRepository historicoEstadoPedidoRepository;
 
     @MockitoBean
     private DepositoClient depositoClient;
