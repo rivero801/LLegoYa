@@ -138,6 +138,13 @@ class EntregasRepositoryTests {
         List<Vehiculo> opcionalAmbos = vehiculoRepository.findByEstadoAndDepositoOpcionales("EN_VIAJE", depositoCentral.getIdDeposito());
         assertFalse(opcionalAmbos.isEmpty());
         assertTrue(opcionalAmbos.stream().anyMatch(v -> v.getCodMatricula().equals("AA222BB")));
+
+        List<Vehiculo> opcionalDepositoSolo = vehiculoRepository.findByEstadoAndDepositoOpcionales(null,
+                depositoCentral.getIdDeposito());
+        assertTrue(opcionalDepositoSolo.stream().anyMatch(v -> v.getCodMatricula().equals("AA111BB")));
+
+        List<Vehiculo> sinFiltros = vehiculoRepository.findByEstadoAndDepositoOpcionales(null, null);
+        assertTrue(sinFiltros.stream().anyMatch(v -> v.getCodMatricula().equals("AA111BB")));
     }
 
     @Test
