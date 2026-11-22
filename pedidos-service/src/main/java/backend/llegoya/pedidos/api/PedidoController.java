@@ -4,7 +4,6 @@ import backend.llegoya.commons.dto.PedidoResumenDTO;
 import backend.llegoya.commons.exception.BusinessException;
 import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.pedidos.service.PedidoService;
-import backend.llegoya.pedidos.api.ActualizarPedidoRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
