@@ -10,7 +10,7 @@ public interface HistoricoEstadoPedidoRepository extends JpaRepository<Historico
 
     List<HistoricoEstadoPedido> findByPedido_NroPedidoOrderByFechaInicioDesc(Integer nroPedido);
 
-    List<HistoricoEstadoPedido> findByPedido_NroPedidoOrderByFechaInicioAsc(Integer nroPedido);
+    List<HistoricoEstadoPedido> findByPedido_NroPedidoOrderByFechaInicioAscIdHistoricoEstadoAsc(Integer nroPedido);
 
     Optional<HistoricoEstadoPedido> findFirstByPedido_NroPedidoAndFechaFinIsNull(Integer nroPedido);
 }

@@ -117,7 +117,7 @@ public class PedidoService {
         if (!pedidoRepository.existsById(id)) {
             throw noEncontrado(id);
         }
-        return historicoEstadoPedidoRepository.findByPedido_NroPedidoOrderByFechaInicioAsc(id).stream()
+        return historicoEstadoPedidoRepository.findByPedido_NroPedidoOrderByFechaInicioAscIdHistoricoEstadoAsc(id).stream()
                 .map(historico -> new HistorialEstadoPedidoResponse(
                         historico.getEstado().getNombre(), historico.getFechaInicio(), historico.getFechaFin()))
                 .toList();

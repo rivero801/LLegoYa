@@ -54,7 +54,7 @@ class PedidoApiT20HttpTest {
         Instant creada = Instant.parse("2026-11-20T12:00:00Z");
         Instant enRuta = Instant.parse("2026-11-20T14:00:00Z");
         when(pedidos.existsById(42)).thenReturn(true);
-        when(historicos.findByPedido_NroPedidoOrderByFechaInicioAsc(42)).thenReturn(List.of(
+        when(historicos.findByPedido_NroPedidoOrderByFechaInicioAscIdHistoricoEstadoAsc(42)).thenReturn(List.of(
                 new HistoricoEstadoPedido(new Estado("PENDIENTE", "PEDIDO"), creada, enRuta),
                 new HistoricoEstadoPedido(new Estado("EN_RUTA", "PEDIDO"), enRuta, null)));
 
