@@ -2,6 +2,8 @@ package backend.llegoya.pedidos.service;
 
 import backend.llegoya.commons.dto.DireccionDTO;
 import backend.llegoya.commons.dto.PedidoResumenDTO;
+import backend.llegoya.commons.dto.IntentoFallidoRequestDTO;
+import backend.llegoya.commons.dto.ResultadoIntentoPedidoDTO;
 import backend.llegoya.commons.exception.BusinessException;
 import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.pedidos.api.CrearPedidoRequest;
@@ -61,6 +63,12 @@ public class PedidoService {
 
     public PedidoResponse confirmarEntrega(Integer id, Integer idEntrega, Instant fechaEntrega) {
         return pedidoWriter.confirmarEntrega(id, idEntrega, fechaEntrega);
+    }
+
+    public ResultadoIntentoPedidoDTO registrarIntentoFallido(Integer id,
+                                                              IntentoFallidoRequestDTO request,
+                                                              String claveIdempotencia) {
+        return pedidoWriter.registrarIntentoFallido(id, request, claveIdempotencia);
     }
 
     private void validarEditable(Integer id) {

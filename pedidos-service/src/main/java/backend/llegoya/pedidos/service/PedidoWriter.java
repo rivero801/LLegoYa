@@ -5,12 +5,16 @@ import backend.llegoya.pedidos.api.ActualizarPedidoRequest;
 import backend.llegoya.pedidos.api.DireccionPedidoRequest;
 import backend.llegoya.pedidos.api.PedidoCreadoResponse;
 import backend.llegoya.pedidos.api.PedidoResponse;
+import backend.llegoya.commons.dto.IntentoFallidoRequestDTO;
+import backend.llegoya.commons.dto.ResultadoIntentoPedidoDTO;
 import backend.llegoya.commons.dto.DireccionDTO;
+import backend.llegoya.pedidos.entity.ComandoPedidoAplicado;
 import backend.llegoya.pedidos.entity.Direccion;
 import backend.llegoya.pedidos.entity.Estado;
 import backend.llegoya.pedidos.entity.HistoricoEstadoPedido;
 import backend.llegoya.pedidos.entity.Pedido;
 import backend.llegoya.pedidos.repository.DireccionRepository;
+import backend.llegoya.pedidos.repository.ComandoPedidoAplicadoRepository;
 import backend.llegoya.pedidos.repository.EstadoRepository;
 import backend.llegoya.pedidos.repository.PedidoRepository;
 import org.springframework.http.HttpStatus;
@@ -21,7 +25,9 @@ import backend.llegoya.commons.exception.ErrorCodes;
 
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Base64;
+import java.util.Optional;
 
 @Service
 public class PedidoWriter {
@@ -30,13 +36,16 @@ public class PedidoWriter {
     private final PedidoRepository pedidoRepository;
     private final DireccionRepository direccionRepository;
     private final EstadoRepository estadoRepository;
+    private final ComandoPedidoAplicadoRepository comandoRepository;
 
     public PedidoWriter(PedidoRepository pedidoRepository,
                         DireccionRepository direccionRepository,
-                        EstadoRepository estadoRepository) {
+                        EstadoRepository estadoRepository,
+                        ComandoPedidoAplicadoRepository comandoRepository) {
         this.pedidoRepository = pedidoRepository;
         this.direccionRepository = direccionRepository;
         this.estadoRepository = estadoRepository;
+        this.comandoRepository = comandoRepository;
     }
 
     @Transactional
@@ -153,6 +162,91 @@ public class PedidoWriter {
         return transicionar(pedido, "ENTREGADO", fechaEntrega);
     }
 
+    @Transactional
+    public ResultadoIntentoPedidoDTO registrarIntentoFallido(Integer nroPedido,
+                                                              IntentoFallidoRequestDTO request,
+                                                              String claveIdempotencia) {
+        validarIntentoFallido(request, claveIdempotencia);
+        Optional<ComandoPedidoAplicado> comandoPrevio = comandoRepository.findByCodParadaAndTipo(
+                request.codParada(), ComandoPedidoAplicado.TIPO_INTENTO_FALLIDO);
+        if (comandoPrevio.isPresent() && !representaMismoComando(
+                comandoPrevio.get(), nroPedido, request, claveIdempotencia)) {
+            throw conflictoComando("La clave o el contenido no coincide con el comando ya aplicado.");
+        }
+
+        Pedido pedido = pedidoRepository.findWithLockByNroPedido(nroPedido)
+                .orElseThrow(() -> noEncontrado(nroPedido));
+
+        comandoPrevio = comandoRepository.findByCodParadaAndTipo(
+                request.codParada(), ComandoPedidoAplicado.TIPO_INTENTO_FALLIDO);
+        if (comandoPrevio.isPresent()) {
+            if (!representaMismoComando(comandoPrevio.get(), nroPedido, request, claveIdempotencia)) {
+                throw conflictoComando("La clave o el contenido no coincide con el comando ya aplicado.");
+            }
+            return resultadoActual(pedido);
+        }
+
+        if (comandoRepository.existsByCodParadaAndTipo(request.codParada(), "ENTREGA")) {
+            throw conflictoComando("La parada ya tiene un desenlace exitoso registrado.");
+        }
+        exigirEstado(pedido, "EN_RUTA", "registrar el intento fallido");
+        if (!request.idEntrega().equals(pedido.getIdEntregaActual())) {
+            throw conflictoComando("La entrega no coincide con la asignada al pedido en ruta.");
+        }
+        if (pedido.getCantIntentosFallidos() >= 3) {
+            throw conflictoComando("El pedido ya alcanzó el máximo de intentos fallidos.");
+        }
+
+        int cantidadIntentos = pedido.getCantIntentosFallidos() + 1;
+        String estadoDestino = cantidadIntentos >= 3 ? "DEVUELTO" : "PENDIENTE";
+        Estado nuevoEstado = estadoRepository.findByNombreAndAmbito(estadoDestino, "PEDIDO")
+                .orElseThrow(() -> new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
+                        ErrorCodes.ERROR_INTERNO_SERVIDOR,
+                        "No está configurado el estado " + estadoDestino + "."));
+        Instant aplicadoEn = Instant.now();
+
+        aplicarTransicion(pedido, nuevoEstado, aplicadoEn);
+        pedido.setCantIntentosFallidos(cantidadIntentos);
+        pedido.setIdEntregaActual(null);
+        pedidoRepository.save(pedido);
+        comandoRepository.save(new ComandoPedidoAplicado(request.codParada(), pedido,
+                request.idEntrega(), claveIdempotencia, request.motivo(),
+                request.fechaIntento().truncatedTo(ChronoUnit.MICROS),
+                estadoDestino, cantidadIntentos, aplicadoEn));
+
+        return resultadoActual(pedido);
+    }
+
+    private boolean representaMismoComando(ComandoPedidoAplicado comando, Integer nroPedido,
+                                            IntentoFallidoRequestDTO request, String claveIdempotencia) {
+        return comando.representaMismoComando(nroPedido, request.idEntrega(), claveIdempotencia,
+                request.motivo(), request.fechaIntento().truncatedTo(ChronoUnit.MICROS));
+    }
+
+    private void validarIntentoFallido(IntentoFallidoRequestDTO request, String claveIdempotencia) {
+        if (request == null || request.idEntrega() == null || request.idEntrega() <= 0
+                || request.codParada() == null || request.codParada() <= 0
+                || request.motivo() == null || request.motivo().isBlank()
+                || request.fechaIntento() == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.SOLICITUD_INVALIDA,
+                    "El intento fallido requiere idEntrega, codParada, motivo y fechaIntento válidos.");
+        }
+        String claveEsperada = "parada-" + request.codParada() + "-fallo";
+        if (!claveEsperada.equals(claveIdempotencia)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.SOLICITUD_INVALIDA,
+                    "X-Idempotency-Key debe identificar la parada y el tipo de comando.");
+        }
+    }
+
+    private ResultadoIntentoPedidoDTO resultadoActual(Pedido pedido) {
+        return new ResultadoIntentoPedidoDTO(pedido.getNroPedido(), pedido.getCantIntentosFallidos(),
+                nombreEstadoActual(pedido));
+    }
+
+    private BusinessException conflictoComando(String mensaje) {
+        return new BusinessException(HttpStatus.CONFLICT, ErrorCodes.TRANSICION_ESTADO_INVALIDA, mensaje);
+    }
+
     private PedidoResponse transicionar(Pedido pedido, String estadoDestino) {
         return transicionar(pedido, estadoDestino, Instant.now());
     }
@@ -171,9 +265,18 @@ public class PedidoWriter {
             throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.SOLICITUD_INVALIDA,
                     "La fecha de transición no puede ser anterior al inicio del estado vigente.");
         }
-        vigente.setFechaFin(fechaTransicion);
-        pedido.addHistorico(new HistoricoEstadoPedido(nuevoEstado, fechaTransicion, null));
+        aplicarTransicion(pedido, nuevoEstado, fechaTransicion);
         return toResponse(pedidoRepository.save(pedido));
+    }
+
+    private void aplicarTransicion(Pedido pedido, Estado nuevoEstado, Instant ahora) {
+        pedido.getHistoricos().stream()
+                .filter(historico -> historico.getFechaFin() == null)
+                .findFirst()
+                .orElseThrow(() -> new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
+                        ErrorCodes.ERROR_INTERNO_SERVIDOR, "El pedido no tiene un estado vigente."))
+                .setFechaFin(ahora);
+        pedido.addHistorico(new HistoricoEstadoPedido(nuevoEstado, ahora, null));
     }
 
     private void exigirEstado(Pedido pedido, String esperado, String accion) {

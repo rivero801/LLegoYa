@@ -6,6 +6,7 @@ import backend.llegoya.pedidos.entity.Direccion;
 import backend.llegoya.pedidos.entity.Estado;
 import backend.llegoya.pedidos.entity.Pedido;
 import backend.llegoya.pedidos.repository.DireccionRepository;
+import backend.llegoya.pedidos.repository.ComandoPedidoAplicadoRepository;
 import backend.llegoya.pedidos.repository.EstadoRepository;
 import backend.llegoya.pedidos.repository.PedidoRepository;
 import org.junit.jupiter.api.Test;
@@ -22,7 +23,8 @@ class PedidoWriterTest {
     private final PedidoRepository pedidos = mock(PedidoRepository.class);
     private final DireccionRepository direcciones = mock(DireccionRepository.class);
     private final EstadoRepository estados = mock(EstadoRepository.class);
-    private final PedidoWriter writer = new PedidoWriter(pedidos, direcciones, estados);
+    private final ComandoPedidoAplicadoRepository comandos = mock(ComandoPedidoAplicadoRepository.class);
+    private final PedidoWriter writer = new PedidoWriter(pedidos, direcciones, estados, comandos);
 
     @Test
     void creaPedidoPendienteConTokenUrlSafeDe256Bits() {

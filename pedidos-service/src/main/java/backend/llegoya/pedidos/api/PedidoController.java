@@ -1,6 +1,8 @@
 package backend.llegoya.pedidos.api;
 
 import backend.llegoya.commons.dto.PedidoResumenDTO;
+import backend.llegoya.commons.dto.IntentoFallidoRequestDTO;
+import backend.llegoya.commons.dto.ResultadoIntentoPedidoDTO;
 import backend.llegoya.commons.dto.ConfirmarEntregaRequestDTO;
 import backend.llegoya.commons.dto.InicioRutaRequestDTO;
 import backend.llegoya.commons.exception.BusinessException;
@@ -112,6 +114,21 @@ public class PedidoController {
 
     private BusinessException solicitudInternaInvalida(String mensaje) {
         return new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.SOLICITUD_INVALIDA, mensaje);
+    }
+
+    @PatchMapping("/pedidos/{id}/intento-fallido")
+    @PreAuthorize("hasRole('INTERNAL_SERVICE')")
+    @Operation(summary = "Registrar un intento de entrega fallido",
+            description = "Incrementa idempotentemente los intentos y devuelve a PENDIENTE o DEVUELTO al tercer fallo.")
+    public ResultadoIntentoPedidoDTO registrarIntentoFallido(
+            @PathVariable @Positive Integer id,
+            @RequestHeader(value = "X-Idempotency-Key", required = false) String claveIdempotencia,
+            @Valid @RequestBody IntentoFallidoRequestDTO request) {
+        if (claveIdempotencia == null || claveIdempotencia.isBlank()) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.SOLICITUD_INVALIDA,
+                    "El header X-Idempotency-Key es obligatorio.");
+        }
+        return pedidoService.registrarIntentoFallido(id, request, claveIdempotencia);
     }
 
     @GetMapping("/pedidos")
