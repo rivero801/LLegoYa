@@ -53,21 +53,9 @@ public class PedidoService {
         return pedidoWriter.cancelar(id);
     }
 
-    public PedidoResponse iniciarRuta(Integer id, Integer idEntrega) {
-        return pedidoWriter.iniciarRuta(id, idEntrega);
-    }
-
     public PedidoResponse iniciarRuta(Integer id, Integer idEntrega, Integer codParada,
                                       String claveIdempotencia) {
         return pedidoWriter.iniciarRuta(id, idEntrega, codParada, claveIdempotencia);
-    }
-
-    public PedidoResponse confirmarEntrega(Integer id, Integer idEntrega) {
-        return pedidoWriter.confirmarEntrega(id, idEntrega);
-    }
-
-    public PedidoResponse confirmarEntrega(Integer id, Integer idEntrega, Instant fechaEntrega) {
-        return pedidoWriter.confirmarEntrega(id, idEntrega, fechaEntrega);
     }
 
     public PedidoResponse confirmarEntrega(Integer id, Integer idEntrega, Integer codParada,

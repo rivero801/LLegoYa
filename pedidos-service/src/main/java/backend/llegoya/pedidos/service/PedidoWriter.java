@@ -118,7 +118,7 @@ public class PedidoWriter {
     }
 
     @Transactional
-    public PedidoResponse iniciarRuta(Integer nroPedido, Integer idEntrega) {
+    PedidoResponse iniciarRuta(Integer nroPedido, Integer idEntrega) {
         validarIdEntrega(idEntrega);
         Pedido pedido = pedidoRepository.findWithLockByNroPedido(nroPedido)
                 .orElseThrow(() -> noEncontrado(nroPedido));
@@ -192,12 +192,12 @@ public class PedidoWriter {
     }
 
     @Transactional
-    public PedidoResponse confirmarEntrega(Integer nroPedido, Integer idEntrega) {
+    PedidoResponse confirmarEntrega(Integer nroPedido, Integer idEntrega) {
         return confirmarEntrega(nroPedido, idEntrega, Instant.now());
     }
 
     @Transactional
-    public PedidoResponse confirmarEntrega(Integer nroPedido, Integer idEntrega, Instant fechaEntrega) {
+    private PedidoResponse confirmarEntrega(Integer nroPedido, Integer idEntrega, Instant fechaEntrega) {
         validarIdEntrega(idEntrega);
         if (fechaEntrega == null) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.SOLICITUD_INVALIDA,
@@ -245,6 +245,9 @@ public class PedidoWriter {
                 throw conflictoComando("La entrega ya fue registrada con otros datos de parada o fecha.");
             }
             return toResponse(pedido);
+        }
+        if (comandoRepository.existsByCodParadaAndTipo(codParada, ComandoPedidoAplicado.TIPO_ENTREGA)) {
+            throw conflictoComando("La parada ya fue registrada como entrega exitosa para otro pedido.");
         }
         if (comandoRepository.existsByCodParadaAndTipo(
                 codParada, ComandoPedidoAplicado.TIPO_INTENTO_FALLIDO)) {

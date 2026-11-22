@@ -103,6 +103,30 @@ class PedidoWriterT19Test {
     }
 
     @Test
+    void entregaRechazaCodParadaYaUsadaPorOtroPedido() {
+        Pedido pedido = pedido("EN_RUTA", INICIO_RUTA);
+        pedido.setIdEntregaActual(70);
+        when(pedidos.findWithLockByNroPedido(42)).thenReturn(Optional.of(pedido));
+        when(comandos.existsByCodParadaAndTipo(501, ComandoPedidoAplicado.TIPO_ENTREGA)).thenReturn(true);
+
+        assertThatThrownBy(() -> writer.confirmarEntrega(42, 70, 501, FECHA_ENTREGA, CLAVE_ENTREGA))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(error -> assertThat(((BusinessException) error).getStatus())
+                        .isEqualTo(HttpStatus.CONFLICT));
+
+        verify(pedidos, never()).save(any(Pedido.class));
+        verify(comandos, never()).save(any(ComandoPedidoAplicado.class));
+    }
+
+    @Test
+    void unComandoDeInicioNoSeComparaComoIntentoFallido() {
+        Pedido pedido = pedido("EN_RUTA", INICIO_RUTA);
+        ComandoPedidoAplicado inicio = comandoInicio(pedido, 501, 70, CLAVE_INICIO);
+
+        assertThat(inicio.representaMismoComando(42, 70, CLAVE_INICIO, null, null)).isFalse();
+    }
+
+    @Test
     void inicioRechazaEstadoInvalidoYOtraEntrega() {
         Pedido cancelado = pedido("CANCELADO", INICIO_RUTA);
         when(pedidos.findWithLockByNroPedido(42)).thenReturn(Optional.of(cancelado));
