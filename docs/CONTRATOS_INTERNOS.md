@@ -82,7 +82,7 @@ La consulta por lote forma parte obligatoria del contrato interno para que `entr
 
 | Operación | Método y Ruta | Roles aceptados | Propósito |
 | :--- | :--- | :--- | :--- |
-| Consultar lote de pedidos | `GET /pedidos?ids=101,102` | `OPERADOR_LOGISTICO`, `INTERNAL_SERVICE` | Obtener en bloque `estado`, `idDeposito`, `peso`, `volumen`, `esFragil` y `direccionDestino` de cada pedido solicitado para validar RN06/RN07 y geocodificar. |
+| Consultar lote de pedidos | `GET /pedidos?ids=101,102` | `INTERNAL_SERVICE` (`entregas-service`) | Obtener en bloque `estado`, `idDeposito`, `peso`, `volumen`, `esFragil` y `direccionDestino` de cada pedido solicitado para validar RN06/RN07 y geocodificar. |
 | Consultar pedido individual | `GET /pedidos/{id}` | `OPERADOR_LOGISTICO`, `INTERNAL_SERVICE` | Consulta puntual de un pedido específico por su identificador. |
 
 **Parámetros de entrada (`GET /pedidos?ids={lista}`):**

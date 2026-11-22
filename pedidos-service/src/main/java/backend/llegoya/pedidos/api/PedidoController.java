@@ -73,7 +73,7 @@ public class PedidoController {
             @RequestHeader(value = "X-Idempotency-Key", required = false) String claveIdempotencia,
             @Valid @RequestBody InicioRutaRequestDTO request) {
         validarComandoInicio(request, claveIdempotencia);
-        return pedidoService.iniciarRuta(id, request.idEntrega());
+        return pedidoService.iniciarRuta(id, request.idEntrega(), request.codParada(), claveIdempotencia);
     }
 
     @PatchMapping("/pedidos/{id}/entrega")
@@ -84,7 +84,8 @@ public class PedidoController {
             @RequestHeader(value = "X-Idempotency-Key", required = false) String claveIdempotencia,
             @Valid @RequestBody ConfirmarEntregaRequestDTO request) {
         validarComandoEntrega(request, claveIdempotencia);
-        return pedidoService.confirmarEntrega(id, request.idEntrega(), request.fechaEntrega());
+        return pedidoService.confirmarEntrega(id, request.idEntrega(), request.codParada(),
+                request.fechaEntrega(), claveIdempotencia);
     }
 
     private void validarComandoInicio(InicioRutaRequestDTO request, String claveIdempotencia) {
@@ -131,22 +132,25 @@ public class PedidoController {
         return pedidoService.registrarIntentoFallido(id, request, claveIdempotencia);
     }
 
-    @GetMapping("/pedidos")
-    @Operation(summary = "Consultar pedidos", description = "Permite filtrar por estado y/o depósito. La variante ids se reserva para consultas internas por lote.")
-    public ResponseEntity<?> buscar(@RequestParam(required = false) String estado,
-                                    @RequestParam(required = false) @Positive Integer idDeposito,
-                                    @RequestParam(required = false) String ids) {
-        if (ids != null) {
-            if (estado != null || idDeposito != null) {
-                throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.PARAMETRO_IDS_INVALIDO,
-                        "El parámetro ids no se puede combinar con los filtros estado o idDeposito.");
-            }
-            List<PedidoResumenDTO> pedidos = pedidoService.buscarPorIds(ids);
-            return ResponseEntity.ok(pedidos);
+    @GetMapping(value = "/pedidos", params = "ids")
+    @PreAuthorize("hasRole('INTERNAL_SERVICE')")
+    @Operation(summary = "Consultar lote de pedidos")
+    public List<PedidoResumenDTO> buscarPorIds(@RequestParam String ids,
+                                               @RequestParam(required = false) String estado,
+                                               @RequestParam(required = false) @Positive Integer idDeposito) {
+        if (estado != null || idDeposito != null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.PARAMETRO_IDS_INVALIDO,
+                    "El parametro ids no se puede combinar con los filtros estado o idDeposito.");
         }
-        return ResponseEntity.ok(pedidoService.buscar(estado, idDeposito));
+        return pedidoService.buscarPorIds(ids);
     }
 
+    @GetMapping(value = "/pedidos", params = "!ids")
+    @Operation(summary = "Consultar pedidos", description = "Permite filtrar por estado y/o deposito.")
+    public ResponseEntity<?> buscar(@RequestParam(required = false) String estado,
+                                    @RequestParam(required = false) @Positive Integer idDeposito) {
+        return ResponseEntity.ok(pedidoService.buscar(estado, idDeposito));
+    }
     @GetMapping("/pedidos/{id}")
     @Operation(summary = "Consultar un pedido por número")
     public PedidoResponse buscarPorId(@PathVariable @Positive Integer id) {

@@ -54,7 +54,7 @@ class PedidoApiT19HttpTest {
     @Test
     @WithMockUser(roles = "INTERNAL_SERVICE")
     void patchInicioRutaValidoDevuelve200YDelegaPedidoYEntrega() throws Exception {
-        when(writer.iniciarRuta(42, 70)).thenReturn(response("EN_RUTA"));
+        when(writer.iniciarRuta(42, 70, 501, "parada-501-inicio-ruta")).thenReturn(response("EN_RUTA"));
 
         mvc.perform(patch("/pedidos/42/inicio-ruta")
                         .header("X-Idempotency-Key", "parada-501-inicio-ruta")
@@ -66,14 +66,15 @@ class PedidoApiT19HttpTest {
                 .andExpect(jsonPath("$.nroPedido").value(42))
                 .andExpect(jsonPath("$.estado").value("EN_RUTA"));
 
-        verify(writer).iniciarRuta(42, 70);
+        verify(writer).iniciarRuta(42, 70, 501, "parada-501-inicio-ruta");
     }
 
     @Test
     @WithMockUser(roles = "INTERNAL_SERVICE")
     void patchEntregaValidaPropagaFechaYDevuelveEntregado() throws Exception {
         Instant fecha = Instant.parse("2026-11-20T14:35:00Z");
-        when(writer.confirmarEntrega(42, 70, fecha)).thenReturn(response("ENTREGADO"));
+        when(writer.confirmarEntrega(42, 70, 501, fecha, "parada-501-entrega"))
+                .thenReturn(response("ENTREGADO"));
 
         mvc.perform(patch("/pedidos/42/entrega")
                         .header("X-Idempotency-Key", "parada-501-entrega")
@@ -88,7 +89,7 @@ class PedidoApiT19HttpTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.estado").value("ENTREGADO"));
 
-        verify(writer).confirmarEntrega(42, 70, fecha);
+        verify(writer).confirmarEntrega(42, 70, 501, fecha, "parada-501-entrega");
     }
 
     @Test
@@ -118,8 +119,8 @@ class PedidoApiT19HttpTest {
                                 """))
                 .andExpect(status().isBadRequest());
 
-        verify(writer, never()).iniciarRuta(any(), any());
-        verify(writer, never()).confirmarEntrega(any(), any(), any());
+        verify(writer, never()).iniciarRuta(any(), any(), any(), any());
+        verify(writer, never()).confirmarEntrega(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -133,7 +134,19 @@ class PedidoApiT19HttpTest {
                                 """))
                 .andExpect(status().isForbidden());
 
-        verify(writer, never()).iniciarRuta(any(), any());
+        mvc.perform(patch("/pedidos/42/entrega")
+                        .header("X-Idempotency-Key", "parada-501-entrega")
+                        .contentType("application/json")
+                        .content("""
+                                {"idEntrega": 70, "codParada": 501, "fechaEntrega": "2026-11-20T14:35:00Z"}
+                                """))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(get("/pedidos").param("ids", "42"))
+                .andExpect(status().isForbidden());
+
+        verify(writer, never()).iniciarRuta(any(), any(), any(), any());
+        verify(writer, never()).confirmarEntrega(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -151,6 +164,10 @@ class PedidoApiT19HttpTest {
                 .andExpect(status().isBadRequest());
         mvc.perform(get("/pedidos").param("ids", "42,999"))
                 .andExpect(status().isNotFound());
+        mvc.perform(get("/pedidos").param("ids", "42,43").param("estado", "PENDIENTE"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/pedidos").param("ids", "42,43").param("idDeposito", "4"))
+                .andExpect(status().isBadRequest());
 
         verify(pedidos).findAllById(List.of(42, 43));
     }
@@ -158,7 +175,8 @@ class PedidoApiT19HttpTest {
     @Test
     @WithMockUser(roles = "INTERNAL_SERVICE")
     void conflictoDeTransicionSePropagaComo409() throws Exception {
-        when(writer.iniciarRuta(42, 70)).thenThrow(new backend.llegoya.commons.exception.BusinessException(
+        when(writer.iniciarRuta(42, 70, 501, "parada-501-inicio-ruta"))
+                .thenThrow(new backend.llegoya.commons.exception.BusinessException(
                 HttpStatus.CONFLICT, "TRANSICION_ESTADO_INVALIDA", "El pedido ya fue entregado."));
 
         mvc.perform(patch("/pedidos/42/inicio-ruta")

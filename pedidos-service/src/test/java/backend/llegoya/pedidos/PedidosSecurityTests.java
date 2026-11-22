@@ -87,9 +87,9 @@ class PedidosSecurityTests {
     @CsvSource({
         "GET, /seguimiento/test, PUBLIC",
         "GET, /pedidos, OPERATOR",
-        "GET, '/pedidos?ids=1,2', OPERATOR_OR_TECH",
-        "GET, /pedidos?ids=, OPERATOR_OR_TECH",
-        "GET, /pedidos?%69ds=1, OPERATOR_OR_TECH",
+        "GET, '/pedidos?ids=1,2', TECH",
+        "GET, /pedidos?ids=, TECH",
+        "GET, /pedidos?%69ds=1, TECH",
         "GET, /pedidos/101, OPERATOR_OR_TECH",
         "POST, /pedidos, OPERATOR",
         "PUT, /pedidos/101, OPERATOR",

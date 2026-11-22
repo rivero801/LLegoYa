@@ -61,6 +61,8 @@ public final class ApiPolicy {
         pedidos("PATCH", "/pedidos/{id}/intento-fallido", Access.ENTREGAS),
         entregas("GET", "/depositos/{id}", Access.OPERATOR_OR_PEDIDOS)
     );
+    private static final Operation PEDIDOS_BATCH =
+            pedidos("GET", "/pedidos", Access.ENTREGAS);
 
     private ApiPolicy() {}
 
@@ -83,6 +85,9 @@ public final class ApiPolicy {
     }
 
     public static Optional<Operation> direct(Service service, String method, PathContainer path, boolean hasIds) {
+        if (service == Service.PEDIDOS && hasIds && PEDIDOS_BATCH.matches(method, path)) {
+            return Optional.of(PEDIDOS_BATCH);
+        }
         var direct = DIRECT.stream().filter(operation -> operation.service() == service)
                 .filter(operation -> operation.matches(method, path))
                 .filter(operation -> hasIds || !operation.pattern().getPatternString().equals("/pedidos"))

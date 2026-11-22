@@ -19,7 +19,7 @@ Los verbos y recursos de negocio se rigen por la [matriz de T04](MATRIZ_Y_SEGURI
 | `GET /seguimiento/{token}` | Público |
 | Alta, listado normal, edición, cancelación e historial de pedidos | Operador logístico |
 | `GET /pedidos/{id}` | Operador; en acceso directo, también Entregas |
-| `GET /pedidos?ids=...` | Directo a Pedidos; operador o Entregas |
+| `GET /pedidos?ids=...` | Directo a Pedidos; solo Entregas con `INTERNAL_SERVICE` |
 | `PATCH /pedidos/{id}/{inicio-ruta,entrega,intento-fallido}` | Directo a Pedidos; solo Entregas |
 | Altas, listados, edición y bajas de depósitos; disponibilidad y demás operaciones sobre vehículos | Operador logístico |
 | `GET /depositos/{idDeposito}` | Operador; en acceso directo, también Pedidos |
