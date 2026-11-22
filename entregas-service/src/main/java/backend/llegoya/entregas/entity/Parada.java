@@ -40,6 +40,12 @@ public class Parada {
     @Column(name = "orden", nullable = false)
     private Integer orden;
 
+    @Column(name = "distancia_tramo_metros")
+    private Double distanciaTramoMetros;
+
+    @Column(name = "duracion_tramo_segundos")
+    private Double duracionTramoSegundos;
+
     public Parada() {
     }
 
@@ -97,6 +103,22 @@ public class Parada {
 
     public void setOrden(Integer orden) {
         this.orden = orden;
+    }
+
+    public Double getDistanciaTramoMetros() {
+        return distanciaTramoMetros;
+    }
+
+    public void setDistanciaTramoMetros(Double distanciaTramoMetros) {
+        this.distanciaTramoMetros = distanciaTramoMetros;
+    }
+
+    public Double getDuracionTramoSegundos() {
+        return duracionTramoSegundos;
+    }
+
+    public void setDuracionTramoSegundos(Double duracionTramoSegundos) {
+        this.duracionTramoSegundos = duracionTramoSegundos;
     }
 
     @Override

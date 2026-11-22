@@ -25,6 +25,12 @@ public class Entrega {
     @Column(name = "fecha_fin")
     private LocalDateTime fechaFin;
 
+    @Column(name = "distancia_metros")
+    private Double distanciaMetros;
+
+    @Column(name = "duracion_segundos")
+    private Double duracionSegundos;
+
     @OneToMany(mappedBy = "entrega", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("orden ASC")
     private List<Parada> paradas = new ArrayList<>();
@@ -71,6 +77,22 @@ public class Entrega {
 
     public void setFechaFin(LocalDateTime fechaFin) {
         this.fechaFin = fechaFin;
+    }
+
+    public Double getDistanciaMetros() {
+        return distanciaMetros;
+    }
+
+    public void setDistanciaMetros(Double distanciaMetros) {
+        this.distanciaMetros = distanciaMetros;
+    }
+
+    public Double getDuracionSegundos() {
+        return duracionSegundos;
+    }
+
+    public void setDuracionSegundos(Double duracionSegundos) {
+        this.duracionSegundos = duracionSegundos;
     }
 
     public List<Parada> getParadas() {

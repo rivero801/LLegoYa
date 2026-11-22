@@ -67,6 +67,7 @@ Este documento define los roles configurados en Keycloak, las reglas de autoriza
 | Entregas | `PATCH` | `/entregas/{id}/inicio` | `REPARTIDOR` | `401` sin token / `403` `OPERADOR_LOGISTICO` |
 | Paradas | `GET` | `/entregas/{id}/paradas` | `OPERADOR_LOGISTICO`, `REPARTIDOR` | `401` sin token / `403` sin rol válido |
 | Paradas | `GET` | `/paradas/{id}` | `OPERADOR_LOGISTICO`, `REPARTIDOR` | `401` sin token / `403` sin rol válido |
+| Paradas | `GET` | `/paradas` | `OPERADOR_LOGISTICO`, `REPARTIDOR` | `401` sin token / `403` sin rol válido |
 | Paradas | `PATCH` | `/paradas/{id}/entrega` | `REPARTIDOR` | `401` sin token / `403` `OPERADOR_LOGISTICO` |
 | Paradas | `PATCH` | `/paradas/{id}/fallo` | `REPARTIDOR` | `401` sin token / `403` `OPERADOR_LOGISTICO` |
 | Entregas | `PATCH` | `/entregas/{id}/cierre` | `OPERADOR_LOGISTICO`, `REPARTIDOR` | `401` sin token / `403` sin rol válido |

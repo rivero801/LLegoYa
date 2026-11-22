@@ -13,6 +13,18 @@ import java.util.Optional;
 @Repository
 public interface EntregaRepository extends JpaRepository<Entrega, Integer> {
 
+    @Query("""
+        SELECT DISTINCT e FROM Entrega e
+        LEFT JOIN e.historicos h ON h.fechaFin IS NULL
+        WHERE (:nombreEstado IS NULL OR UPPER(h.estado.nombre) = UPPER(:nombreEstado))
+          AND (:idDeposito IS NULL OR e.vehiculo.deposito.idDeposito = :idDeposito)
+          AND (:matricula IS NULL OR UPPER(e.vehiculo.codMatricula) = UPPER(:matricula))
+        ORDER BY e.idEntrega ASC
+    """)
+    List<Entrega> findByFiltros(@Param("nombreEstado") String nombreEstado,
+                                @Param("idDeposito") Integer idDeposito,
+                                @Param("matricula") String matricula);
+
     /**
      * Consulta entregas filtradas por su estado vigente actual
      * (registro en historico_estado_entregas con fecha_fin IS NULL).

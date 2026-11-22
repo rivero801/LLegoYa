@@ -70,6 +70,7 @@ spring:
                     patterns.6: /entregas/{id}/ruta
                     patterns.7: /entregas/{id}/paradas
                     patterns.8: /paradas/{id}
+                    patterns.9: /paradas
                     matchTrailingSlash: false
             - id: entregas-altas
               uri: ${llegoya.gateway.entregas-base-url}
