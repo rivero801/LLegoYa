@@ -15,6 +15,8 @@ public interface DepositoRepository extends JpaRepository<Deposito, Integer> {
      */
     List<Deposito> findByActivoTrue();
 
+    List<Deposito> findAllByOrderByIdDepositoAsc();
+
     /**
      * Consulta un depósito por su ID validando que se encuentre activo.
      */
