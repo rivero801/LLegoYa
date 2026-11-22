@@ -7,6 +7,7 @@ import backend.llegoya.pedidos.entity.Estado;
 import backend.llegoya.pedidos.entity.HistoricoEstadoPedido;
 import backend.llegoya.pedidos.entity.Pedido;
 import backend.llegoya.pedidos.repository.PedidoRepository;
+import backend.llegoya.pedidos.repository.HistoricoEstadoPedidoRepository;
 import backend.llegoya.pedidos.service.PedidoWriter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,6 +45,9 @@ class PedidoApiT19HttpTest {
 
     @MockitoBean
     private PedidoRepository pedidos;
+
+    @MockitoBean
+    private HistoricoEstadoPedidoRepository historicos;
 
     @MockitoBean
     private DepositoClient depositos;

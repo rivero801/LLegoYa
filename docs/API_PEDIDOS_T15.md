@@ -35,10 +35,24 @@ Responde `201 Created`, `Location: /pedidos/{nroPedido}` y el pedido creado junt
 
 ## Consultas
 
+- `GET /pedidos/{id}/historial-estados`: historial cronologico del pedido, reservado al rol `OPERADOR_LOGISTICO` (T20).
 - `GET /pedidos?estado=PENDIENTE&idDeposito=4`: lista pedidos; ambos filtros son opcionales y se pueden combinar.
 - `GET /pedidos/{id}`: obtiene un pedido por número.
 - `GET /pedidos?ids=101,102`: consulta por lote para `entregas-service`. Rechaza listas vacías, valores no enteros o no positivos, duplicados (`400 PARAMETRO_IDS_INVALIDO`) e IDs inexistentes (`404 PEDIDOS_NO_ENCONTRADOS`, todo o nada). Conserva el orden solicitado y responde `PedidoResumenDTO`.
 - `GET /seguimiento/{token}`: devuelve número, estado actual y fecha de creación; un token inexistente produce `404`.
+
+### Historial y seguimiento público (T20)
+
+`GET /pedidos/{id}/historial-estados` requiere autenticación con rol `OPERADOR_LOGISTICO`. Devuelve una lista cronológica con solo `estado`, `fechaInicio` y `fechaFin`. El intervalo vigente tiene `fechaFin: null`. Un pedido inexistente responde `404`.
+
+```json
+[
+  {"estado": "PENDIENTE", "fechaInicio": "2026-11-20T12:00:00Z", "fechaFin": "2026-11-20T14:00:00Z"},
+  {"estado": "EN_RUTA", "fechaInicio": "2026-11-20T14:00:00Z", "fechaFin": null}
+]
+```
+
+`GET /seguimiento/{token}` es público y devuelve solamente `nroPedido`, `estado` y `fechaCreacion`. No expone destinatario, dirección, datos comerciales, contador de intentos ni el token recibido. Si el token es desconocido responde `404`.
 
 Los estados aceptados como filtro son `PENDIENTE`, `EN_RUTA`, `ENTREGADO`, `DEVUELTO` y `CANCELADO`, sin distinguir mayúsculas. Los errores de validación responden `400`.
 

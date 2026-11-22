@@ -7,6 +7,7 @@ import backend.llegoya.pedidos.entity.Estado;
 import backend.llegoya.pedidos.entity.HistoricoEstadoPedido;
 import backend.llegoya.pedidos.entity.Pedido;
 import backend.llegoya.pedidos.repository.PedidoRepository;
+import backend.llegoya.pedidos.repository.HistoricoEstadoPedidoRepository;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -21,7 +22,8 @@ import static org.mockito.Mockito.when;
 class PedidoServiceTest {
     private final PedidoRepository pedidoRepository = mock(PedidoRepository.class);
     private final PedidoService service = new PedidoService(
-            pedidoRepository, mock(DepositoClient.class), mock(PedidoWriter.class));
+            pedidoRepository, mock(HistoricoEstadoPedidoRepository.class),
+            mock(DepositoClient.class), mock(PedidoWriter.class));
 
     @Test
     void consultaPorLoteConservaOrdenYDevuelveElContratoDeResumen() {

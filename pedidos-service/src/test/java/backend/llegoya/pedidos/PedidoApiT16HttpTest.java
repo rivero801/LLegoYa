@@ -5,6 +5,7 @@ import backend.llegoya.pedidos.api.ActualizarPedidoRequest;
 import backend.llegoya.pedidos.api.PedidoResponse;
 import backend.llegoya.pedidos.client.DepositoClient;
 import backend.llegoya.pedidos.repository.PedidoRepository;
+import backend.llegoya.pedidos.repository.HistoricoEstadoPedidoRepository;
 import backend.llegoya.pedidos.service.PedidoWriter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -64,6 +65,9 @@ class PedidoApiT16HttpTest {
 
     @MockitoBean
     private PedidoRepository pedidos;
+
+    @MockitoBean
+    private HistoricoEstadoPedidoRepository historicoEstadoPedidoRepository;
 
     @MockitoBean
     private DepositoClient depositos;

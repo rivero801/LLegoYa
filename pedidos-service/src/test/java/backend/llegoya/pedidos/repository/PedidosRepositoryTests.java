@@ -91,10 +91,10 @@ class PedidosRepositoryTests {
         Pedido pedido = new Pedido(4, direccion, "Carla Núñez", 1.0, 0.02,
                 8000.0, false, "token-historial-prueba", Instant.now());
 
-        HistoricoEstadoPedido inicial = new HistoricoEstadoPedido(
-                pendiente, Instant.now().minusSeconds(300), Instant.now().minusSeconds(60));
+        Instant transicion = Instant.now();
+        HistoricoEstadoPedido inicial = new HistoricoEstadoPedido(pendiente, transicion, transicion);
         pedido.addHistorico(inicial);
-        pedido.addHistorico(new HistoricoEstadoPedido(enRuta, Instant.now(), null));
+        pedido.addHistorico(new HistoricoEstadoPedido(enRuta, transicion, null));
         Pedido guardado = pedidoRepository.saveAndFlush(pedido);
 
         assertThat(guardado.getEstadoActual().getNombre()).isEqualTo("EN_RUTA");
@@ -102,6 +102,9 @@ class PedidosRepositoryTests {
                 .hasSize(2)
                 .extracting(h -> h.getEstado().getNombre())
                 .containsExactly("EN_RUTA", "PENDIENTE");
+        assertThat(historicoRepository.findByPedido_NroPedidoOrderByFechaInicioAscIdHistoricoEstadoAsc(guardado.getNroPedido()))
+                .extracting(h -> h.getEstado().getNombre())
+                .containsExactly("PENDIENTE", "EN_RUTA");
         assertThat(historicoRepository.findFirstByPedido_NroPedidoAndFechaFinIsNull(guardado.getNroPedido()))
                 .isPresent()
                 .get()

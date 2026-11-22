@@ -6,6 +6,7 @@ import backend.llegoya.pedidos.api.DireccionPedidoRequest;
 import backend.llegoya.pedidos.api.PedidoResponse;
 import backend.llegoya.pedidos.client.DepositoClient;
 import backend.llegoya.pedidos.repository.PedidoRepository;
+import backend.llegoya.pedidos.repository.HistoricoEstadoPedidoRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 
@@ -23,7 +24,8 @@ class PedidoServiceT16Test {
     private final PedidoRepository pedidos = mock(PedidoRepository.class);
     private final DepositoClient depositos = mock(DepositoClient.class);
     private final PedidoWriter writer = mock(PedidoWriter.class);
-    private final PedidoService service = new PedidoService(pedidos, depositos, writer);
+    private final PedidoService service = new PedidoService(
+            pedidos, mock(HistoricoEstadoPedidoRepository.class), depositos, writer);
 
     @Test
     void validaPedidoEstadoYDepositoAntesDeDelegarActualizacion() {

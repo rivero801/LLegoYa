@@ -130,6 +130,12 @@ class PedidosSecurityTests {
     }
 
     @Test
+    void historialRequiereJwtYSeguimientoPublicoFuncionaSinJwtEnLaCadenaCompleta() throws Exception {
+        assertAccess("GET", "/pedidos/101/historial-estados", null, 401);
+        assertAccess("GET", "/seguimiento/token-publico", null, 204);
+    }
+
+    @Test
     void rejectsAmbiguousBearerTransportWithSafeJson() throws Exception {
         mvc.perform(request(HttpMethod.GET, "/pedidos?access_token=private-token")
                         .header("Authorization", "Bearer operator"))

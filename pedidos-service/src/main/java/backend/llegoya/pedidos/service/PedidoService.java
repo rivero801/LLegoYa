@@ -10,10 +10,12 @@ import backend.llegoya.pedidos.api.CrearPedidoRequest;
 import backend.llegoya.pedidos.api.ActualizarPedidoRequest;
 import backend.llegoya.pedidos.api.PedidoCreadoResponse;
 import backend.llegoya.pedidos.api.PedidoResponse;
+import backend.llegoya.pedidos.api.HistorialEstadoPedidoResponse;
 import backend.llegoya.pedidos.api.SeguimientoPedidoResponse;
 import backend.llegoya.pedidos.client.DepositoClient;
 import backend.llegoya.pedidos.entity.Pedido;
 import backend.llegoya.pedidos.repository.PedidoRepository;
+import backend.llegoya.pedidos.repository.HistoricoEstadoPedidoRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,11 +31,16 @@ public class PedidoService {
 
     private static final List<String> ESTADOS = List.of("PENDIENTE", "EN_RUTA", "ENTREGADO", "DEVUELTO", "CANCELADO");
     private final PedidoRepository pedidoRepository;
+    private final HistoricoEstadoPedidoRepository historicoEstadoPedidoRepository;
     private final DepositoClient depositoClient;
     private final PedidoWriter pedidoWriter;
 
-    public PedidoService(PedidoRepository pedidoRepository, DepositoClient depositoClient, PedidoWriter pedidoWriter) {
+    public PedidoService(PedidoRepository pedidoRepository,
+                         HistoricoEstadoPedidoRepository historicoEstadoPedidoRepository,
+                         DepositoClient depositoClient,
+                         PedidoWriter pedidoWriter) {
         this.pedidoRepository = pedidoRepository;
+        this.historicoEstadoPedidoRepository = historicoEstadoPedidoRepository;
         this.depositoClient = depositoClient;
         this.pedidoWriter = pedidoWriter;
     }
@@ -103,6 +110,17 @@ public class PedidoService {
     public PedidoResponse buscarPorId(Integer id) {
         return pedidoRepository.findById(id).map(PedidoService::toResponse)
                 .orElseThrow(() -> noEncontrado(id));
+    }
+
+    @Transactional(readOnly = true)
+    public List<HistorialEstadoPedidoResponse> historialEstados(Integer id) {
+        if (!pedidoRepository.existsById(id)) {
+            throw noEncontrado(id);
+        }
+        return historicoEstadoPedidoRepository.findByPedido_NroPedidoOrderByFechaInicioAscIdHistoricoEstadoAsc(id).stream()
+                .map(historico -> new HistorialEstadoPedidoResponse(
+                        historico.getEstado().getNombre(), historico.getFechaInicio(), historico.getFechaFin()))
+                .toList();
     }
 
     @Transactional(readOnly = true)

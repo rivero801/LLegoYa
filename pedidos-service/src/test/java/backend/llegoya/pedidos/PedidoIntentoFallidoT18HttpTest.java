@@ -4,6 +4,7 @@ import backend.llegoya.commons.dto.IntentoFallidoRequestDTO;
 import backend.llegoya.commons.dto.ResultadoIntentoPedidoDTO;
 import backend.llegoya.pedidos.client.DepositoClient;
 import backend.llegoya.pedidos.repository.PedidoRepository;
+import backend.llegoya.pedidos.repository.HistoricoEstadoPedidoRepository;
 import backend.llegoya.pedidos.service.PedidoWriter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +38,9 @@ class PedidoIntentoFallidoT18HttpTest {
 
     @MockitoBean
     private PedidoRepository pedidos;
+
+    @MockitoBean
+    private HistoricoEstadoPedidoRepository historicos;
 
     @MockitoBean
     private DepositoClient depositos;
