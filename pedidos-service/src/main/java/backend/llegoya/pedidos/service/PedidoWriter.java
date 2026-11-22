@@ -127,7 +127,16 @@ public class PedidoWriter {
 
     @Transactional
     public PedidoResponse confirmarEntrega(Integer nroPedido, Integer idEntrega) {
+        return confirmarEntrega(nroPedido, idEntrega, Instant.now());
+    }
+
+    @Transactional
+    public PedidoResponse confirmarEntrega(Integer nroPedido, Integer idEntrega, Instant fechaEntrega) {
         validarIdEntrega(idEntrega);
+        if (fechaEntrega == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.SOLICITUD_INVALIDA,
+                    "La fecha de entrega es obligatoria.");
+        }
         Pedido pedido = pedidoRepository.findWithLockByNroPedido(nroPedido)
                 .orElseThrow(() -> noEncontrado(nroPedido));
         String estadoActual = nombreEstadoActual(pedido);
@@ -141,22 +150,29 @@ public class PedidoWriter {
         if (!idEntrega.equals(pedido.getIdEntregaActual())) {
             throw conflictoTransicion(pedido, "confirmar la entrega desde otra entrega");
         }
-        return transicionar(pedido, "ENTREGADO");
+        return transicionar(pedido, "ENTREGADO", fechaEntrega);
     }
 
     private PedidoResponse transicionar(Pedido pedido, String estadoDestino) {
+        return transicionar(pedido, estadoDestino, Instant.now());
+    }
+
+    private PedidoResponse transicionar(Pedido pedido, String estadoDestino, Instant fechaTransicion) {
         Estado nuevoEstado = estadoRepository.findByNombreAndAmbito(estadoDestino, "PEDIDO")
                 .orElseThrow(() -> new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
                         ErrorCodes.ERROR_INTERNO_SERVIDOR,
                         "No está configurado el estado " + estadoDestino + "."));
-        Instant ahora = Instant.now();
-        pedido.getHistoricos().stream()
+        HistoricoEstadoPedido vigente = pedido.getHistoricos().stream()
                 .filter(historico -> historico.getFechaFin() == null)
                 .findFirst()
                 .orElseThrow(() -> new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
-                        ErrorCodes.ERROR_INTERNO_SERVIDOR, "El pedido no tiene un estado vigente."))
-                .setFechaFin(ahora);
-        pedido.addHistorico(new HistoricoEstadoPedido(nuevoEstado, ahora, null));
+                        ErrorCodes.ERROR_INTERNO_SERVIDOR, "El pedido no tiene un estado vigente."));
+        if (fechaTransicion.isBefore(vigente.getFechaInicio())) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.SOLICITUD_INVALIDA,
+                    "La fecha de transición no puede ser anterior al inicio del estado vigente.");
+        }
+        vigente.setFechaFin(fechaTransicion);
+        pedido.addHistorico(new HistoricoEstadoPedido(nuevoEstado, fechaTransicion, null));
         return toResponse(pedidoRepository.save(pedido));
     }
 

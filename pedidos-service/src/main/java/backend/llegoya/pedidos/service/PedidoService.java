@@ -16,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -56,6 +57,10 @@ public class PedidoService {
 
     public PedidoResponse confirmarEntrega(Integer id, Integer idEntrega) {
         return pedidoWriter.confirmarEntrega(id, idEntrega);
+    }
+
+    public PedidoResponse confirmarEntrega(Integer id, Integer idEntrega, Instant fechaEntrega) {
+        return pedidoWriter.confirmarEntrega(id, idEntrega, fechaEntrega);
     }
 
     private void validarEditable(Integer id) {

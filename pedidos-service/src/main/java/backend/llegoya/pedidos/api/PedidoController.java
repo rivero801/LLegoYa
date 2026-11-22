@@ -1,6 +1,8 @@
 package backend.llegoya.pedidos.api;
 
 import backend.llegoya.commons.dto.PedidoResumenDTO;
+import backend.llegoya.commons.dto.ConfirmarEntregaRequestDTO;
+import backend.llegoya.commons.dto.InicioRutaRequestDTO;
 import backend.llegoya.commons.exception.BusinessException;
 import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.pedidos.service.PedidoService;
@@ -8,6 +10,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
@@ -18,6 +21,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -57,6 +61,57 @@ public class PedidoController {
     @Operation(summary = "Cancelar un pedido pendiente", description = "Registra CANCELADO en el historial. Rechaza pedidos que ya no están PENDIENTE.")
     public PedidoResponse cancelar(@PathVariable @Positive Integer id) {
         return pedidoService.cancelar(id);
+    }
+
+    @PatchMapping("/pedidos/{id}/inicio-ruta")
+    @PreAuthorize("hasRole('INTERNAL_SERVICE')")
+    @Operation(summary = "Notificar el inicio de ruta de un pedido")
+    public PedidoResponse iniciarRuta(
+            @PathVariable @Positive Integer id,
+            @RequestHeader(value = "X-Idempotency-Key", required = false) String claveIdempotencia,
+            @Valid @RequestBody InicioRutaRequestDTO request) {
+        validarComandoInicio(request, claveIdempotencia);
+        return pedidoService.iniciarRuta(id, request.idEntrega());
+    }
+
+    @PatchMapping("/pedidos/{id}/entrega")
+    @PreAuthorize("hasRole('INTERNAL_SERVICE')")
+    @Operation(summary = "Confirmar la entrega exitosa de un pedido")
+    public PedidoResponse confirmarEntrega(
+            @PathVariable @Positive Integer id,
+            @RequestHeader(value = "X-Idempotency-Key", required = false) String claveIdempotencia,
+            @Valid @RequestBody ConfirmarEntregaRequestDTO request) {
+        validarComandoEntrega(request, claveIdempotencia);
+        return pedidoService.confirmarEntrega(id, request.idEntrega(), request.fechaEntrega());
+    }
+
+    private void validarComandoInicio(InicioRutaRequestDTO request, String claveIdempotencia) {
+        if (request == null || request.idEntrega() == null || request.idEntrega() <= 0
+                || request.codParada() == null || request.codParada() <= 0) {
+            throw solicitudInternaInvalida("idEntrega y codParada deben ser enteros positivos.");
+        }
+        validarClaveIdempotencia(claveIdempotencia,
+                "parada-" + request.codParada() + "-inicio-ruta");
+    }
+
+    private void validarComandoEntrega(ConfirmarEntregaRequestDTO request, String claveIdempotencia) {
+        if (request == null || request.idEntrega() == null || request.idEntrega() <= 0
+                || request.codParada() == null || request.codParada() <= 0
+                || request.fechaEntrega() == null) {
+            throw solicitudInternaInvalida("idEntrega, codParada y fechaEntrega son obligatorios.");
+        }
+        validarClaveIdempotencia(claveIdempotencia,
+                "parada-" + request.codParada() + "-entrega");
+    }
+
+    private void validarClaveIdempotencia(String recibida, String esperada) {
+        if (!esperada.equals(recibida)) {
+            throw solicitudInternaInvalida("X-Idempotency-Key no coincide con la parada y operación.");
+        }
+    }
+
+    private BusinessException solicitudInternaInvalida(String mensaje) {
+        return new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.SOLICITUD_INVALIDA, mensaje);
     }
 
     @GetMapping("/pedidos")
