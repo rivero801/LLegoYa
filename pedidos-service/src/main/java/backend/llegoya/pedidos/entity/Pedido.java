@@ -30,6 +30,10 @@ public class Pedido {
     @Column(name = "id_deposito", nullable = false)
     private Integer idDeposito;
 
+    /** Referencia lógica a la entrega activa, propiedad de entregas-service. */
+    @Column(name = "id_entrega_actual")
+    private Integer idEntregaActual;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "id_direccion", nullable = false)
     private Direccion direccion;
@@ -95,6 +99,7 @@ public class Pedido {
 
     public Integer getNroPedido() { return nroPedido; }
     public Integer getIdDeposito() { return idDeposito; }
+    public Integer getIdEntregaActual() { return idEntregaActual; }
     public Direccion getDireccion() { return direccion; }
     public String getDestinatario() { return destinatario; }
     public Double getPeso() { return peso; }
@@ -108,6 +113,7 @@ public class Pedido {
 
     public void setNroPedido(Integer nroPedido) { this.nroPedido = nroPedido; }
     public void setIdDeposito(Integer idDeposito) { this.idDeposito = idDeposito; }
+    public void setIdEntregaActual(Integer idEntregaActual) { this.idEntregaActual = idEntregaActual; }
     public void setDireccion(Direccion direccion) { this.direccion = direccion; }
     public void setDestinatario(String destinatario) { this.destinatario = destinatario; }
     public void setPeso(Double peso) { this.peso = peso; }

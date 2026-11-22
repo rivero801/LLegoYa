@@ -108,8 +108,87 @@ public class PedidoWriter {
         return toResponse(pedidoRepository.save(pedido));
     }
 
+    @Transactional
+    public PedidoResponse iniciarRuta(Integer nroPedido, Integer idEntrega) {
+        validarIdEntrega(idEntrega);
+        Pedido pedido = pedidoRepository.findWithLockByNroPedido(nroPedido)
+                .orElseThrow(() -> noEncontrado(nroPedido));
+        String estadoActual = nombreEstadoActual(pedido);
+        if ("EN_RUTA".equals(estadoActual)) {
+            if (idEntrega.equals(pedido.getIdEntregaActual())) {
+                return toResponse(pedido);
+            }
+            throw conflictoTransicion(pedido, "iniciar la ruta para otra entrega");
+        }
+        exigirEstado(pedido, "PENDIENTE", "iniciar la ruta");
+        pedido.setIdEntregaActual(idEntrega);
+        return transicionar(pedido, "EN_RUTA");
+    }
+
+    @Transactional
+    public PedidoResponse confirmarEntrega(Integer nroPedido, Integer idEntrega) {
+        validarIdEntrega(idEntrega);
+        Pedido pedido = pedidoRepository.findWithLockByNroPedido(nroPedido)
+                .orElseThrow(() -> noEncontrado(nroPedido));
+        String estadoActual = nombreEstadoActual(pedido);
+        if ("ENTREGADO".equals(estadoActual)) {
+            if (idEntrega.equals(pedido.getIdEntregaActual())) {
+                return toResponse(pedido);
+            }
+            throw conflictoTransicion(pedido, "confirmar la entrega desde otra entrega");
+        }
+        exigirEstado(pedido, "EN_RUTA", "confirmar la entrega");
+        if (!idEntrega.equals(pedido.getIdEntregaActual())) {
+            throw conflictoTransicion(pedido, "confirmar la entrega desde otra entrega");
+        }
+        return transicionar(pedido, "ENTREGADO");
+    }
+
+    private PedidoResponse transicionar(Pedido pedido, String estadoDestino) {
+        Estado nuevoEstado = estadoRepository.findByNombreAndAmbito(estadoDestino, "PEDIDO")
+                .orElseThrow(() -> new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
+                        ErrorCodes.ERROR_INTERNO_SERVIDOR,
+                        "No está configurado el estado " + estadoDestino + "."));
+        Instant ahora = Instant.now();
+        pedido.getHistoricos().stream()
+                .filter(historico -> historico.getFechaFin() == null)
+                .findFirst()
+                .orElseThrow(() -> new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
+                        ErrorCodes.ERROR_INTERNO_SERVIDOR, "El pedido no tiene un estado vigente."))
+                .setFechaFin(ahora);
+        pedido.addHistorico(new HistoricoEstadoPedido(nuevoEstado, ahora, null));
+        return toResponse(pedidoRepository.save(pedido));
+    }
+
+    private void exigirEstado(Pedido pedido, String esperado, String accion) {
+        String estadoActual = nombreEstadoActual(pedido);
+        if (!esperado.equals(estadoActual)) {
+            throw conflictoTransicion(pedido, accion);
+        }
+    }
+
+    private BusinessException conflictoTransicion(Pedido pedido, String accion) {
+        String estadoActual = nombreEstadoActual(pedido);
+        String nombre = estadoActual == null ? "sin estado vigente" : estadoActual;
+        return new BusinessException(HttpStatus.CONFLICT, ErrorCodes.TRANSICION_ESTADO_INVALIDA,
+                "No se puede " + accion + " el pedido " + pedido.getNroPedido()
+                        + " porque se encuentra en estado " + nombre + ".");
+    }
+
+    private void validarIdEntrega(Integer idEntrega) {
+        if (idEntrega == null || idEntrega <= 0) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.SOLICITUD_INVALIDA,
+                    "El id de entrega debe ser un entero positivo.");
+        }
+    }
+
+    private String nombreEstadoActual(Pedido pedido) {
+        Estado estado = pedido.getEstadoActual();
+        return estado == null ? null : estado.getNombre();
+    }
+
     private void exigirPendiente(Pedido pedido, String accion) {
-        String estadoActual = pedido.getEstadoActual() == null ? null : pedido.getEstadoActual().getNombre();
+        String estadoActual = nombreEstadoActual(pedido);
         if (!"PENDIENTE".equals(estadoActual)) {
             String nombre = estadoActual == null ? "sin estado vigente" : estadoActual;
             throw new BusinessException(HttpStatus.CONFLICT, ErrorCodes.TRANSICION_ESTADO_INVALIDA,
