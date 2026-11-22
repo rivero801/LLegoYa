@@ -11,8 +11,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -36,11 +38,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "spring.autoconfigure.exclude="
+@SpringBootTest(classes = PedidosSecurityTests.SecurityTestApplication.class, properties = "spring.autoconfigure.exclude="
         + "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
         + "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,"
         + "org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration")
-@Import(PedidosSecurityTests.TestEndpoints.class)
 class PedidosSecurityTests {
     private static final String PEER = "llegoya-interno";
     private static final String OWN = "llegoya-pedidos";
@@ -49,6 +50,12 @@ class PedidosSecurityTests {
     @Autowired CorrelationIdFilter correlationFilter;
     @MockitoBean JwtDecoder decoder;
     private MockMvc mvc;
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableAutoConfiguration
+    @Import({ServiceSecurity.class, TestEndpoints.class})
+    static class SecurityTestApplication {
+    }
 
     @BeforeEach
     void prepare() {
