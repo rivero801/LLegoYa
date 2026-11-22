@@ -5,6 +5,7 @@ import backend.llegoya.commons.dto.PedidoResumenDTO;
 import backend.llegoya.commons.exception.BusinessException;
 import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.pedidos.api.CrearPedidoRequest;
+import backend.llegoya.pedidos.api.ActualizarPedidoRequest;
 import backend.llegoya.pedidos.api.PedidoCreadoResponse;
 import backend.llegoya.pedidos.api.PedidoResponse;
 import backend.llegoya.pedidos.api.SeguimientoPedidoResponse;
@@ -37,6 +38,28 @@ public class PedidoService {
     public PedidoCreadoResponse crear(CrearPedidoRequest request) {
         depositoClient.validarActivo(request.idDeposito());
         return pedidoWriter.crear(request);
+    }
+
+    public PedidoResponse actualizar(Integer id, ActualizarPedidoRequest request) {
+        validarEditable(id);
+        depositoClient.validarActivo(request.idDeposito());
+        return pedidoWriter.actualizar(id, request);
+    }
+
+    public PedidoResponse cancelar(Integer id) {
+        return pedidoWriter.cancelar(id);
+    }
+
+    private void validarEditable(Integer id) {
+        if (!pedidoRepository.existsById(id)) {
+            throw noEncontrado(id);
+        }
+        String estado = pedidoRepository.findEstadoActualByNroPedido(id).orElse(null);
+        if (!"PENDIENTE".equals(estado)) {
+            String nombre = estado == null ? "sin estado vigente" : estado;
+            throw new BusinessException(HttpStatus.CONFLICT, ErrorCodes.TRANSICION_ESTADO_INVALIDA,
+                    "No se puede modificar el pedido " + id + " porque se encuentra en estado " + nombre + ".");
+        }
     }
 
     @Transactional(readOnly = true)

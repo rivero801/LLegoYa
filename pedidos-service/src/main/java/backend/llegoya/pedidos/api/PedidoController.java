@@ -12,12 +12,14 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
@@ -42,6 +44,19 @@ public class PedidoController {
         URI location = ServletUriComponentsBuilder.fromCurrentContextPath()
                 .path("/pedidos/{id}").buildAndExpand(creado.pedido().nroPedido()).toUri();
         return ResponseEntity.created(location).body(creado);
+    }
+
+    @PutMapping("/pedidos/{id}")
+    @Operation(summary = "Modificar un pedido pendiente", description = "Reemplaza los datos editables y la dirección destino. El depósito debe existir y estar activo.")
+    public PedidoResponse actualizar(@PathVariable @Positive Integer id,
+                                     @Valid @RequestBody ActualizarPedidoRequest request) {
+        return pedidoService.actualizar(id, request);
+    }
+
+    @PatchMapping("/pedidos/{id}/cancelacion")
+    @Operation(summary = "Cancelar un pedido pendiente", description = "Registra CANCELADO en el historial. Rechaza pedidos que ya no están PENDIENTE.")
+    public PedidoResponse cancelar(@PathVariable @Positive Integer id) {
+        return pedidoService.cancelar(id);
     }
 
     @GetMapping("/pedidos")

@@ -1,6 +1,7 @@
 package backend.llegoya.pedidos.service;
 
 import backend.llegoya.pedidos.api.CrearPedidoRequest;
+import backend.llegoya.pedidos.api.ActualizarPedidoRequest;
 import backend.llegoya.pedidos.api.DireccionPedidoRequest;
 import backend.llegoya.pedidos.api.PedidoCreadoResponse;
 import backend.llegoya.pedidos.api.PedidoResponse;
@@ -64,6 +65,74 @@ public class PedidoWriter {
                 direccion.getCiudad(), direccion.getProvincia(), direccion.getCodigoPostal(),
                 direccion.getLatitud(), direccion.getLongitud()), guardado.getFechaCreacion(),
                 guardado.getCantIntentosFallidos()), guardado.getTokenSeguimiento());
+    }
+
+    @Transactional
+    public PedidoResponse actualizar(Integer nroPedido, ActualizarPedidoRequest request) {
+        Pedido pedido = pedidoRepository.findWithLockByNroPedido(nroPedido)
+                .orElseThrow(() -> noEncontrado(nroPedido));
+        exigirPendiente(pedido, "modificar");
+
+        DireccionPedidoRequest origen = request.direccionDestino();
+        Direccion nuevaDireccion = direccionRepository.save(new Direccion(
+                origen.calle(), origen.altura(), origen.piso(), origen.departamento(),
+                origen.barrio(), origen.ciudad(), origen.provincia(), origen.codigoPostal(),
+                origen.latitud(), origen.longitud()));
+        pedido.setDireccion(nuevaDireccion);
+        pedido.setIdDeposito(request.idDeposito());
+        pedido.setDestinatario(request.destinatario());
+        pedido.setPeso(request.peso());
+        pedido.setVolumen(request.volumen());
+        pedido.setValorDeclarado(request.valorDeclarado());
+        pedido.setEsFragil(request.esFragil());
+        return toResponse(pedidoRepository.save(pedido));
+    }
+
+    @Transactional
+    public PedidoResponse cancelar(Integer nroPedido) {
+        Pedido pedido = pedidoRepository.findWithLockByNroPedido(nroPedido)
+                .orElseThrow(() -> noEncontrado(nroPedido));
+        exigirPendiente(pedido, "cancelar");
+
+        Estado cancelado = estadoRepository.findByNombreAndAmbito("CANCELADO", "PEDIDO")
+                .orElseThrow(() -> new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
+                        ErrorCodes.ERROR_INTERNO_SERVIDOR, "No está configurado el estado CANCELADO."));
+        Instant ahora = Instant.now();
+        pedido.getHistoricos().stream()
+                .filter(historico -> historico.getFechaFin() == null)
+                .findFirst()
+                .orElseThrow(() -> new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
+                        ErrorCodes.ERROR_INTERNO_SERVIDOR, "El pedido no tiene un estado vigente."))
+                .setFechaFin(ahora);
+        pedido.addHistorico(new HistoricoEstadoPedido(cancelado, ahora, null));
+        return toResponse(pedidoRepository.save(pedido));
+    }
+
+    private void exigirPendiente(Pedido pedido, String accion) {
+        String estadoActual = pedido.getEstadoActual() == null ? null : pedido.getEstadoActual().getNombre();
+        if (!"PENDIENTE".equals(estadoActual)) {
+            String nombre = estadoActual == null ? "sin estado vigente" : estadoActual;
+            throw new BusinessException(HttpStatus.CONFLICT, ErrorCodes.TRANSICION_ESTADO_INVALIDA,
+                    "No se puede " + accion + " el pedido " + pedido.getNroPedido()
+                            + " porque se encuentra en estado " + nombre + ".");
+        }
+    }
+
+    private BusinessException noEncontrado(Integer nroPedido) {
+        return new BusinessException(HttpStatus.NOT_FOUND, ErrorCodes.RECURSO_NO_ENCONTRADO,
+                "No existe el pedido " + nroPedido + ".");
+    }
+
+    private PedidoResponse toResponse(Pedido pedido) {
+        var direccion = pedido.getDireccion();
+        String estado = pedido.getEstadoActual() == null ? null : pedido.getEstadoActual().getNombre();
+        return new PedidoResponse(pedido.getNroPedido(), pedido.getIdDeposito(), pedido.getDestinatario(),
+                pedido.getPeso(), pedido.getVolumen(), pedido.getValorDeclarado(), pedido.getEsFragil(), estado,
+                new DireccionDTO(direccion.getIdDireccion(), direccion.getCalle(), direccion.getAltura(),
+                        direccion.getPiso(), direccion.getDepartamento(), direccion.getBarrio(),
+                        direccion.getCiudad(), direccion.getProvincia(), direccion.getCodigoPostal(),
+                        direccion.getLatitud(), direccion.getLongitud()), pedido.getFechaCreacion(),
+                pedido.getCantIntentosFallidos());
     }
 
     private String generarTokenSeguimiento() {
