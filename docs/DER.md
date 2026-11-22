@@ -60,6 +60,7 @@ erDiagram
     PEDIDO {
         Integer nro_Pedido PK
         Integer id_Deposito FK
+        Integer id_Entrega_Actual
         Integer id_Direccion FK
         String destinatario
         Double peso
@@ -141,8 +142,9 @@ Si bien la persistencia reside en una única base de datos (`llegoya_db`), cada 
 ### Reglas de propiedad y referencias entre servicios
 1. **Propiedad de `DIRECCION`:** Aunque la tabla `DIRECCION` sea única en el modelo de datos, cada microservicio gestiona únicamente los registros de su dominio: `entregas-service` crea/actualiza la dirección asociada a un `DEPOSITO`, y `pedidos-service` crea/actualiza la dirección de destino asociada a un `PEDIDO` mediante `PEDIDO.id_Direccion`.
 2. **Referencia `PEDIDO.id_Deposito` → `DEPOSITO.id_Deposito`:** `entregas-service` es dueño de `DEPOSITO`. Al registrar o modificar un pedido, `pedidos-service` guarda `id_Deposito` y valida por API (`GET /depositos/{idDeposito}`) que exista y esté activo.
-3. **Referencia `PEDIDO.id_Direccion` → `DIRECCION.id_Direccion`:** Es una relación interna de `pedidos-service`; el pedido conserva la dirección de destino que devuelve en `PedidoResumenDTO`.
-4. **Referencias `PARADA.nro_Pedido` → `PEDIDO.nro_Pedido` y `PARADA.id_Direccion` → `PEDIDO.id_Direccion`:** `pedidos-service` es dueño de `PEDIDO` y de su dirección destino. Al planificar una entrega (`POST /entregas`), `entregas-service` consulta los pedidos a `pedidos-service` para verificar estado (`PENDIENTE`), depósito común, peso y volumen, y crea cada `PARADA` con las referencias al pedido y a la dirección destino informadas por `PedidoResumenDTO`.
+3. **Referencia lógica `PEDIDO.id_Entrega_Actual` → `ENTREGA.id_Entrega`:** conserva la entrega que inició el pedido para validar reintentos del comando y evitar confirmar el pedido desde otra entrega. No se crea una FK física entre microservicios.
+4. **Referencia `PEDIDO.id_Direccion` → `DIRECCION.id_Direccion`:** Es una relación interna de `pedidos-service`; el pedido conserva la dirección de destino que devuelve en `PedidoResumenDTO`.
+5. **Referencias `PARADA.nro_Pedido` → `PEDIDO.nro_Pedido` y `PARADA.id_Direccion` → `PEDIDO.id_Direccion`:** `pedidos-service` es dueño de `PEDIDO` y de su dirección destino. Al planificar una entrega (`POST /entregas`), `entregas-service` consulta los pedidos a `pedidos-service` para verificar estado (`PENDIENTE`), depósito común, peso y volumen, y crea cada `PARADA` con las referencias al pedido y a la dirección destino informadas por `PedidoResumenDTO`.
 
 ### DTOs de intercambio entre microservicios (`llegoya-commons`)
 - **`DireccionDTO`**: `idDireccion`, `calle`, `altura`, `piso`, `departamento`, `barrio`, `ciudad`, `provincia`, `codigoPostal`, `latitud` (`Double`), `longitud` (`Double`).

@@ -50,6 +50,14 @@ public class PedidoService {
         return pedidoWriter.cancelar(id);
     }
 
+    public PedidoResponse iniciarRuta(Integer id, Integer idEntrega) {
+        return pedidoWriter.iniciarRuta(id, idEntrega);
+    }
+
+    public PedidoResponse confirmarEntrega(Integer id, Integer idEntrega) {
+        return pedidoWriter.confirmarEntrega(id, idEntrega);
+    }
+
     private void validarEditable(Integer id) {
         if (!pedidoRepository.existsById(id)) {
             throw noEncontrado(id);
