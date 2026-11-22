@@ -1,6 +1,8 @@
 package backend.llegoya.pedidos.api;
 
 import backend.llegoya.commons.dto.PedidoResumenDTO;
+import backend.llegoya.commons.dto.IntentoFallidoRequestDTO;
+import backend.llegoya.commons.dto.ResultadoIntentoPedidoDTO;
 import backend.llegoya.commons.exception.BusinessException;
 import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.pedidos.service.PedidoService;
@@ -8,6 +10,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
@@ -18,6 +21,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -57,6 +61,21 @@ public class PedidoController {
     @Operation(summary = "Cancelar un pedido pendiente", description = "Registra CANCELADO en el historial. Rechaza pedidos que ya no están PENDIENTE.")
     public PedidoResponse cancelar(@PathVariable @Positive Integer id) {
         return pedidoService.cancelar(id);
+    }
+
+    @PatchMapping("/pedidos/{id}/intento-fallido")
+    @PreAuthorize("hasRole('INTERNAL_SERVICE')")
+    @Operation(summary = "Registrar un intento de entrega fallido",
+            description = "Incrementa idempotentemente los intentos y devuelve a PENDIENTE o DEVUELTO al tercer fallo.")
+    public ResultadoIntentoPedidoDTO registrarIntentoFallido(
+            @PathVariable @Positive Integer id,
+            @RequestHeader(value = "X-Idempotency-Key", required = false) String claveIdempotencia,
+            @Valid @RequestBody IntentoFallidoRequestDTO request) {
+        if (claveIdempotencia == null || claveIdempotencia.isBlank()) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.SOLICITUD_INVALIDA,
+                    "El header X-Idempotency-Key es obligatorio.");
+        }
+        return pedidoService.registrarIntentoFallido(id, request, claveIdempotencia);
     }
 
     @GetMapping("/pedidos")
