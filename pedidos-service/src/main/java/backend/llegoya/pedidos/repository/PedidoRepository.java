@@ -4,11 +4,22 @@ import backend.llegoya.pedidos.entity.Pedido;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 
 import java.util.List;
 import java.util.Optional;
 
 public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Pedido> findWithLockByNroPedido(Integer nroPedido);
+
+    @Query("""
+            SELECT h.estado.nombre FROM HistoricoEstadoPedido h
+            WHERE h.pedido.nroPedido = :nroPedido AND h.fechaFin IS NULL
+            """)
+    Optional<String> findEstadoActualByNroPedido(@Param("nroPedido") Integer nroPedido);
 
     Optional<Pedido> findByTokenSeguimiento(String tokenSeguimiento);
 
