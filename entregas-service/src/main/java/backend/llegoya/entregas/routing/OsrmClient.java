@@ -5,13 +5,25 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
+/**
+ * Cliente del servicio OSRM (Open Source Routing Machine).
+ *
+ * <p>Usa el endpoint Trip para obtener simultáneamente el orden de visita, la distancia y la
+ * duración. La ruta es abierta: comienza en el origen (depósito) y termina en cualquiera de los
+ * destinos, sin exigir el regreso al punto de partida.</p>
+ */
 @Component
-public class OsrmClient {
+public class OsrmClient implements Ruteador {
+    private static final String SERVICIO_NO_DISPONIBLE = "El servicio de rutas no está disponible.";
+
     private final RestClient restClient;
 
     public OsrmClient(@Qualifier("osrmRestClient") RestClient restClient) {
@@ -19,27 +31,33 @@ public class OsrmClient {
     }
 
     /**
-     * Calcula una ruta sin regreso: el primer punto es el depósito y OSRM elige libremente el destino final.
-     * Los índices devueltos corresponden a la posición original dentro de {@code destinos}.
+     * Calcula una ruta sin regreso: el primer punto es el depósito y OSRM elige libremente el
+     * destino final. Los índices devueltos corresponden a la posición original dentro de
+     * {@code destinos}.
      */
+    @Override
     public RutaPlanificada calcularRuta(PuntoRuta origen, List<PuntoRuta> destinos) {
         validarEntrada(origen, destinos);
         String coordenadas = coordenadas(origen, destinos);
         try {
             OsrmTripResponse respuesta = restClient.get()
-                    .uri(uriBuilder -> uriBuilder.path("/trip/v1/driving/{coordinates}")
+                    .uri(uriBuilder -> uriBuilder.path("/trip/v1/driving/" + coordenadas)
                             .queryParam("roundtrip", false)
                             .queryParam("source", "first")
                             .queryParam("destination", "any")
                             .queryParam("overview", false)
-                            .build(coordenadas))
+                            .build())
                     .retrieve()
+                    .onStatus(status -> !status.is2xxSuccessful(),
+                            (request, response) -> {
+                                throw noDisponible();
+                            })
                     .body(OsrmTripResponse.class);
             return convertir(respuesta, destinos.size());
         } catch (ExternalServiceUnavailableException exception) {
             throw exception;
         } catch (RestClientException exception) {
-            throw noDisponible("OSRM no está disponible; no se puede planificar la entrega.", exception);
+            throw noDisponible(exception);
         }
     }
 
@@ -57,35 +75,47 @@ public class OsrmClient {
     }
 
     private String coordenadas(PuntoRuta origen, List<PuntoRuta> destinos) {
-        return origen.comoOsrm() + ";" + destinos.stream().map(PuntoRuta::comoOsrm).reduce((a, b) -> a + ";" + b)
-                .orElseThrow();
+        return Stream.concat(Stream.of(origen), destinos.stream())
+                .map(PuntoRuta::comoOsrm)
+                .collect(Collectors.joining(";"));
     }
 
     private RutaPlanificada convertir(OsrmTripResponse respuesta, int cantidadDestinos) {
-        if (respuesta == null || !"Ok".equals(respuesta.code()) || respuesta.trips() == null
-                || respuesta.trips().size() != 1 || respuesta.waypoints() == null
+        if (respuesta == null) {
+            throw respuestaIncompleta();
+        }
+        if (!"Ok".equals(respuesta.code())) {
+            throw noDisponible("OSRM no pudo calcular la ruta solicitada.");
+        }
+        if (respuesta.trips() == null || respuesta.trips().size() != 1
+                || respuesta.waypoints() == null
                 || respuesta.waypoints().size() != cantidadDestinos + 1
                 || respuesta.trips().getFirst() == null
                 || respuesta.waypoints().stream().anyMatch(Objects::isNull)) {
-            throw noDisponible("OSRM devolvió una respuesta incompleta para la planificación.", null);
-        }
-        OsrmTrip trip = respuesta.trips().getFirst();
-        if (!esMedidaValida(trip.distance()) || !esMedidaValida(trip.duration())) {
-            throw noDisponible("OSRM devolvió distancia o duración inválidas.", null);
+            throw respuestaIncompleta();
         }
 
+        OsrmTrip trip = respuesta.trips().getFirst();
+        if (!esMedidaValida(trip.distance()) || !esMedidaValida(trip.duration())) {
+            throw noDisponible("OSRM devolvió distancia o duración inválidas.");
+        }
         if (respuesta.waypoints().getFirst().waypointIndex() == null
                 || respuesta.waypoints().getFirst().waypointIndex() != 0) {
-            throw noDisponible("OSRM no devolvió un origen válido para la ruta.", null);
+            throw noDisponible("OSRM no devolvió un origen válido para la ruta.");
         }
-        List<WaypointConIndice> destinos = java.util.stream.IntStream.range(1, respuesta.waypoints().size())
-                .mapToObj(indiceOriginal -> new WaypointConIndice(indiceOriginal - 1, respuesta.waypoints().get(indiceOriginal)))
+
+        List<WaypointConIndice> destinos = IntStream.range(1, respuesta.waypoints().size())
+                .mapToObj(indiceOriginal -> new WaypointConIndice(indiceOriginal - 1,
+                        respuesta.waypoints().get(indiceOriginal)))
                 .toList();
-        List<Integer> indices = destinos.stream().map(destino -> destino.waypoint().waypointIndex()).toList();
+        List<Integer> indices = destinos.stream()
+                .map(destino -> destino.waypoint().waypointIndex())
+                .toList();
         if (indices.contains(null) || !indices.stream().sorted().toList()
-                .equals(java.util.stream.IntStream.rangeClosed(1, cantidadDestinos).boxed().toList())) {
-            throw noDisponible("OSRM no devolvió un orden completo de paradas.", null);
+                .equals(IntStream.rangeClosed(1, cantidadDestinos).boxed().toList())) {
+            throw noDisponible("OSRM no devolvió un orden completo de paradas.");
         }
+
         List<Integer> orden = destinos.stream()
                 .sorted(Comparator.comparing(destino -> destino.waypoint().waypointIndex()))
                 .map(WaypointConIndice::indiceOriginal)
@@ -97,9 +127,20 @@ public class OsrmClient {
         return medida != null && Double.isFinite(medida) && medida >= 0;
     }
 
-    private ExternalServiceUnavailableException noDisponible(String message, Throwable cause) {
-        return cause == null ? new ExternalServiceUnavailableException(message)
-                : new ExternalServiceUnavailableException(message, cause);
+    private ExternalServiceUnavailableException respuestaIncompleta() {
+        return noDisponible("OSRM devolvió una respuesta incompleta para la planificación.");
+    }
+
+    private ExternalServiceUnavailableException noDisponible() {
+        return new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE);
+    }
+
+    private ExternalServiceUnavailableException noDisponible(String message) {
+        return new ExternalServiceUnavailableException(message);
+    }
+
+    private ExternalServiceUnavailableException noDisponible(Throwable cause) {
+        return new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE, cause);
     }
 
     private record OsrmTripResponse(String code, List<OsrmTrip> trips, List<OsrmWaypoint> waypoints) {

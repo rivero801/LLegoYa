@@ -1,9 +1,10 @@
 package backend.llegoya.entregas.routing;
 
+import java.net.http.HttpClient;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
 @Configuration
@@ -12,9 +13,15 @@ class OsrmConfiguration {
 
     @Bean("osrmRestClient")
     RestClient osrmRestClient(OsrmProperties properties) {
-        var requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(properties.connectTimeout());
+        var transport = HttpClient.newBuilder()
+                .connectTimeout(properties.connectTimeout())
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
+        var requestFactory = new JdkClientHttpRequestFactory(transport);
         requestFactory.setReadTimeout(properties.readTimeout());
-        return RestClient.builder().baseUrl(properties.baseUrl()).requestFactory(requestFactory).build();
+        return RestClient.builder()
+                .baseUrl(properties.baseUrl())
+                .requestFactory(requestFactory)
+                .build();
     }
 }
