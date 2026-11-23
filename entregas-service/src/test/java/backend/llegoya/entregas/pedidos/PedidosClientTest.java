@@ -231,6 +231,20 @@ class PedidosClientTest {
     }
 
     @Test
+    @DisplayName("Traduce 404 a no encontrado solo ante PEDIDOS_NO_ENCONTRADOS confirmado")
+    void rechaza404SinAusenciaConfirmada() {
+        server.expect(requestTo(containsString("/pedidos")))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND)
+                        .contentType(MediaType.APPLICATION_JSON).body("{}"));
+
+        assertThatThrownBy(() -> client.consultarPorLote(List.of(999)))
+                .isInstanceOf(ExternalServiceUnavailableException.class)
+                .satisfies(error -> assertThat(((BusinessException) error).getCode())
+                        .isEqualTo(ErrorCodes.SERVICIO_REMOTO_NO_DISPONIBLE));
+        server.verify();
+    }
+
+    @Test
     @DisplayName("Mapea 400 de pedidos-service a indisponibilidad por incumplimiento de contrato")
     void mapea400AServiceUnavailable() {
         server.expect(requestTo(containsString("/pedidos")))
@@ -320,12 +334,21 @@ class PedidosClientTest {
     @Test
     @DisplayName("Rechaza IDs sobrantes, nulos, duplicados o fraccionarios del proveedor")
     void rechazaLotesIncompatibles() {
-        assertRespuestaIncompatible("[{\"nroPedido\":101,\"idDeposito\":4,\"estado\":\"PENDIENTE\",\"peso\":1,\"volumen\":1},"
-                + "{\"nroPedido\":102,\"idDeposito\":4,\"estado\":\"PENDIENTE\",\"peso\":1,\"volumen\":1}]");
-        assertRespuestaIncompatible("[{\"nroPedido\":null,\"idDeposito\":4,\"estado\":\"PENDIENTE\",\"peso\":1,\"volumen\":1}]");
-        assertRespuestaIncompatible("[{\"nroPedido\":101,\"idDeposito\":4,\"estado\":\"PENDIENTE\",\"peso\":1,\"volumen\":1},"
-                + "{\"nroPedido\":101,\"idDeposito\":4,\"estado\":\"PENDIENTE\",\"peso\":1,\"volumen\":1}]");
-        assertRespuestaIncompatible("[{\"nroPedido\":101.9,\"idDeposito\":4,\"estado\":\"PENDIENTE\",\"peso\":1,\"volumen\":1}]");
+        assertRespuestaIncompatible("[" + pedidoValido() + "," + pedidoValido().replace("\"nroPedido\":101", "\"nroPedido\":102") + "]");
+        assertRespuestaIncompatible("[" + pedidoValido().replace("\"nroPedido\":101", "\"nroPedido\":null") + "]");
+        assertRespuestaIncompatible("[" + pedidoValido() + "," + pedidoValido() + "]");
+        assertRespuestaIncompatible("[" + pedidoValido().replace("\"nroPedido\":101", "\"nroPedido\":101.9") + "]");
+    }
+
+    @Test
+    @DisplayName("Rechaza coerciones y campos obligatorios incompatibles del resumen remoto")
+    void rechazaCoercionesYCamposObligatorios() {
+        assertRespuestaIncompatible("[" + pedidoValido().replace("\"idDeposito\":4", "\"idDeposito\":1.9") + "]");
+        assertRespuestaIncompatible("[" + pedidoValido().replace("\"idDeposito\":4", "\"idDeposito\":\"1\"") + "]");
+        assertRespuestaIncompatible("[" + pedidoValido().replace("\"peso\":12.5", "\"peso\":\"0.2\"") + "]");
+        assertRespuestaIncompatible("[" + pedidoValido().replace("\"esFragil\":true", "\"esFragil\":\"false\"") + "]");
+        assertRespuestaIncompatible("[" + pedidoValido().replaceAll("\\\"direccionDestino\\\":\\{[^}]+}", "\"direccionDestino\":null") + "]");
+        assertRespuestaIncompatible("[" + pedidoValido().replace("\"calle\":\"Av.RafaelNúñez\"", "\"calle\":1") + "]");
     }
 
     @Test
@@ -354,5 +377,13 @@ class PedidosClientTest {
                 .satisfies(error -> assertThat(((BusinessException) error).getCode())
                         .isEqualTo(ErrorCodes.SERVICIO_REMOTO_NO_DISPONIBLE));
         server.verify();
+    }
+
+    private static String pedidoValido() {
+        return """
+                {"nroPedido":101,"idDeposito":4,"estado":"PENDIENTE","peso":12.5,"volumen":0.08,
+                 "esFragil":true,"direccionDestino":{"idDireccion":88,"calle":"Av. Rafael Núñez",
+                 "altura":4320,"ciudad":"Córdoba","provincia":"Córdoba"}}
+                """.replaceAll("\\s+", "");
     }
 }

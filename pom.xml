@@ -62,5 +62,20 @@
                 </plugin>
             </plugins>
         </pluginManagement>
-    </build>
+        <plugins>
+        <plugin>
+            <groupId>com.github.spotbugs</groupId>
+            <artifactId>spotbugs-maven-plugin</artifactId>
+            <version>4.8.0</version>
+            <executions>
+                <execution>
+                    <goals>
+                        <goal>check</goal>
+                    </goals>
+                    <phase>verify</phase>
+                </execution>
+            </executions>
+        </plugin>
+    </plugins>
+</build>
 </project>
