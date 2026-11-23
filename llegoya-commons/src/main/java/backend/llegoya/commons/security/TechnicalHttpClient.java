@@ -32,8 +32,10 @@ public final class TechnicalHttpClient {
         validateEndpoint(tokenEndpoint);
         validateEndpoint(destination);
         Credentials credentials = secret.isBlank() ? null : new Credentials(clientId, secret, tokenEndpoint);
-        var transport = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+        var transport = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
+                .followRedirects(HttpClient.Redirect.NEVER).build();
         var factory = new JdkClientHttpRequestFactory(transport);
+        factory.setReadTimeout(Duration.ofSeconds(5));
         restClient = RestClient.builder().baseUrl(destination.toString()).requestFactory(factory)
                 .requestInterceptor((request, body, execution) -> {
                     URI target = request.getURI();
@@ -69,7 +71,8 @@ public final class TechnicalHttpClient {
     private static void validateEndpoint(URI uri) {
         if (!("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
                 || uri.getHost() == null || uri.getUserInfo() != null
-                || uri.getQuery() != null || uri.getFragment() != null) {
+                || uri.getQuery() != null || uri.getFragment() != null
+                || uri.getRawAuthority().endsWith(":") || uri.getPort() == 0 || uri.getPort() > 65_535) {
             throw new IllegalArgumentException("Configuración de URI técnica inválida");
         }
     }

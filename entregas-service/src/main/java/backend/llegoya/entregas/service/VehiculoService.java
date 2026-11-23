@@ -118,7 +118,7 @@ public class VehiculoService {
         if (!EstadoVehiculo.DISPONIBLE.name().equals(vehiculo.getEstado().getNombre())) {
             throw conflicto("El vehículo " + matricula + " no está disponible para asignación.");
         }
-        if (tieneEntregaActiva(matricula)) {
+        if (tieneEntregaActiva(vehiculo.getCodMatricula())) {
             throw conflicto("El vehículo " + matricula + " ya tiene una entrega activa asignada.");
         }
         return vehiculo;

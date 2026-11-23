@@ -1,0 +1,358 @@
+package backend.llegoya.entregas.pedidos;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.queryParam;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withBadRequest;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+import backend.llegoya.commons.dto.DireccionDTO;
+import backend.llegoya.commons.dto.PedidoResumenDTO;
+import backend.llegoya.commons.exception.BadRequestException;
+import backend.llegoya.commons.exception.BusinessException;
+import backend.llegoya.commons.exception.ErrorCodes;
+import backend.llegoya.commons.exception.ExternalServiceUnavailableException;
+import backend.llegoya.commons.exception.ResourceNotFoundException;
+import java.io.IOException;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+
+class PedidosClientTest {
+
+    private static final String PEDIDO = """
+            {"nroPedido":101,"idDeposito":4,"estado":"PENDIENTE","peso":0.2,"volumen":0.1,"esFragil":false,
+             "direccionDestino":{"idDireccion":88,"calle":"Falsa","altura":10,"ciudad":"Córdoba","provincia":"Córdoba",
+             "piso":null,"departamento":null,"barrio":null,"codigoPostal":null,"latitud":null,"longitud":null}}
+            """;
+    private static final String AUSENCIA_CONFIRMADA = """
+            {"timestamp":"2026-11-23T12:00:00Z","status":404,"error":"Not Found","code":"PEDIDOS_NO_ENCONTRADOS",
+             "message":"marcador-remoto [999]","path":"/pedidos?ids=999","correlationId":"correlacion-prueba"}
+            """;
+
+    private MockRestServiceServer server;
+    private PedidosClient client;
+
+    @BeforeEach
+    void setUp() {
+        var builder = RestClient.builder().baseUrl("http://pedidos-service.test");
+        server = MockRestServiceServer.bindTo(builder).build();
+        client = new PedidosClient(builder.build());
+    }
+
+    @Test
+    @DisplayName("Consulta exitosa de pedidos por lote con respuesta 200 OK")
+    void consultaLoteExitosa() {
+        server.expect(requestTo(containsString("/pedidos")))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(queryParam("ids", "101,102"))
+                .andRespond(withSuccess("""
+                        [
+                          {
+                            "nroPedido": 101,
+                            "idDeposito": 4,
+                            "estado": "PENDIENTE",
+                            "peso": 12.5,
+                            "volumen": 0.08,
+                            "esFragil": true,
+                            "direccionDestino": {
+                              "idDireccion": 88,
+                              "calle": "Av. Rafael Núñez",
+                              "altura": 4320,
+                              "ciudad": "Córdoba",
+                              "provincia": "Córdoba",
+                              "codigoPostal": "X5009"
+                            }
+                          },
+                          {
+                            "nroPedido": 102,
+                            "idDeposito": 4,
+                            "estado": "PENDIENTE",
+                            "peso": 8.0,
+                            "volumen": 0.05,
+                            "esFragil": false,
+                            "direccionDestino": {
+                              "idDireccion": 89,
+                              "calle": "Bv. San Juan",
+                              "altura": 650,
+                              "ciudad": "Córdoba",
+                              "provincia": "Córdoba",
+                              "codigoPostal": "X5000"
+                            }
+                          }
+                        ]
+                        """, MediaType.APPLICATION_JSON));
+
+        List<PedidoResumenDTO> pedidos = client.consultarPorLote(List.of(101, 102));
+
+        assertThat(pedidos).hasSize(2);
+        assertThat(pedidos.get(0).nroPedido()).isEqualTo(101);
+        assertThat(pedidos.get(0).peso()).isEqualTo(12.5);
+        assertThat(pedidos.get(0).volumen()).isEqualTo(0.08);
+        assertThat(pedidos.get(0).estado()).isEqualTo("PENDIENTE");
+        assertThat(pedidos.get(1).nroPedido()).isEqualTo(102);
+        assertThat(pedidos.get(1).peso()).isEqualTo(8.0);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Rechaza lista de IDs nula o vacía con BadRequestException")
+    void rechazaIdsVaciosONulos() {
+        assertThatThrownBy(() -> client.consultarPorLote(null))
+                .isInstanceOf(BadRequestException.class)
+                .satisfies(error -> {
+                    var b = (BusinessException) error;
+                    assertThat(b.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(b.getCode()).isEqualTo(ErrorCodes.REQUEST_PLANIFICACION_INVALIDO);
+                });
+
+        assertThatThrownBy(() -> client.consultarPorLote(List.of()))
+                .isInstanceOf(BadRequestException.class)
+                .satisfies(error -> {
+                    var b = (BusinessException) error;
+                    assertThat(b.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(b.getCode()).isEqualTo(ErrorCodes.REQUEST_PLANIFICACION_INVALIDO);
+                });
+    }
+
+    @Test
+    @DisplayName("Mapea 404 de pedidos-service a ResourceNotFoundException")
+    void mapea404ANotFound() {
+        server.expect(requestTo(containsString("/pedidos")))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(queryParam("ids", "999"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(AUSENCIA_CONFIRMADA));
+
+        assertThatThrownBy(() -> client.consultarPorLote(List.of(999)))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessageNotContaining("marcador-remoto").hasNoCause()
+                .satisfies(error -> {
+                    var b = (BusinessException) error;
+                    assertThat(b.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
+                    assertThat(b.getCode()).isEqualTo(ErrorCodes.RECURSO_NO_ENCONTRADO);
+                });
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @MethodSource("respuestas404Invalidas")
+    void rechaza404SinConfirmacionContractual(String body) {
+        server.expect(requestTo(containsString("/pedidos")))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_JSON).body(body));
+        assertRespuestaIncompatible(List.of(101));
+    }
+
+    static Stream<String> respuestas404Invalidas() {
+        return Stream.of("", "{}", "<html>marcador-remoto</html>", "{",
+                AUSENCIA_CONFIRMADA.replace("PEDIDOS_NO_ENCONTRADOS", "OTRO_CODIGO"),
+                AUSENCIA_CONFIRMADA.replace("\"code\":\"PEDIDOS_NO_ENCONTRADOS\",", ""),
+                AUSENCIA_CONFIRMADA.replace("\"PEDIDOS_NO_ENCONTRADOS\"", "123"),
+                AUSENCIA_CONFIRMADA.replace("404", "\"404\""),
+                AUSENCIA_CONFIRMADA.replace("404", "503"),
+                AUSENCIA_CONFIRMADA.replace("2026-11-23T12:00:00Z", "fecha-invalida"),
+                AUSENCIA_CONFIRMADA.replace("\"correlacion-prueba\"", "null"),
+                AUSENCIA_CONFIRMADA.replace("\"message\":\"marcador-remoto [999]\",", ""));
+    }
+
+    @ParameterizedTest
+    @MethodSource("pedidosInvalidos")
+    void rechazaCamposIncompatiblesSinCoercion(String pedido) {
+        assertRespuestaIncompatible("[" + pedido + "]");
+    }
+
+    static Stream<String> pedidosInvalidos() {
+        return Stream.of(
+                campoInvalido("nroPedido", "101", "101.9", "\"101\"", "null", "2147483648", "0"),
+                campoInvalido("idDeposito", "4", "4.9", "\"4\"", "null", "2147483648", "0"),
+                campoInvalido("peso", "0.2", "\"0.2\"", "0", "-1", "null", "NaN", "Infinity", "1e400", "1e-400"),
+                campoInvalido("volumen", "0.1", "\"0.1\"", "0", "-1", "null", "NaN", "Infinity", "1e400"),
+                campoInvalido("esFragil", "false", "\"false\"", "0", "null"),
+                campoInvalido("estado", "\"PENDIENTE\"", "null", "7", "\"DESCONOCIDO\""),
+                campoInvalido("idDireccion", "88", "0", "\"88\"", "2147483648"),
+                campoInvalido("altura", "10", "0", "10.5", "\"10\""),
+                campoInvalido("calle", "\"Falsa\"", "\"\"", "12", "null"),
+                campoInvalido("ciudad", "\"Córdoba\"", "\" \"", "null"),
+                campoInvalido("provincia", "\"Córdoba\"", "false"),
+                campoInvalido("piso", "null", "3"),
+                campoInvalido("departamento", "null", "[]"),
+                campoInvalido("barrio", "null", "false"),
+                campoInvalido("codigoPostal", "null", "5000"),
+                campoInvalido("latitud", "null", "\"-31\"", "90.0000000000001"),
+                campoInvalido("longitud", "null", "1e400", "-181"),
+                Stream.of(PEDIDO.replaceFirst("\"direccionDestino\":\\{[^}]*}", "\"direccionDestino\":null"),
+                        PEDIDO.replace("\"peso\":0.2,", ""), PEDIDO.replace("\"idDireccion\":88,", "")))
+                .flatMap(pedidos -> pedidos);
+    }
+
+    private static Stream<String> campoInvalido(String campo, String original, String... reemplazos) {
+        String prefijo = "\"" + campo + "\":";
+        return Stream.of(reemplazos).map(valor -> PEDIDO.replace(prefijo + original, prefijo + valor));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"EN_RUTA", "ENTREGADO", "DEVUELTO", "CANCELADO"})
+    void aceptaEstadosReconocidosYDireccionConOpcionalesNulos(String estado) {
+        server.expect(requestTo(containsString("/pedidos")))
+                .andRespond(withSuccess("[" + PEDIDO.replace("PENDIENTE", estado) + "]", MediaType.APPLICATION_JSON));
+        assertThat(client.consultarPorLote(List.of(101))).singleElement().satisfies(pedido -> {
+            assertThat(pedido.estado()).isEqualTo(estado);
+            assertThat(pedido.direccionDestino()).isEqualTo(
+                    new DireccionDTO(88, "Falsa", 10, null, null, null, "Córdoba", "Córdoba", null, null, null));
+        });
+        server.verify();
+    }
+
+    @Test
+    void rechazaDuplicadosYElementoNuloConCardinalidadCorrecta() {
+        for (String segundo : List.of(PEDIDO, "null")) {
+            setUp();
+            server.expect(requestTo(containsString("/pedidos")))
+                    .andRespond(withSuccess("[" + PEDIDO + "," + segundo + "]", MediaType.APPLICATION_JSON));
+            assertRespuestaIncompatible(List.of(101, 102));
+        }
+    }
+
+    @Test
+    @DisplayName("Mapea 400 de pedidos-service a indisponibilidad por incumplimiento de contrato")
+    void mapea400AServiceUnavailable() {
+        server.expect(requestTo(containsString("/pedidos")))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withBadRequest()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("""
+                                {
+                                  "status": 400,
+                                  "code": "PARAMETRO_IDS_INVALIDO",
+                                  "message": "Parámetro inválido."
+                                }
+                                """));
+
+        assertThatThrownBy(() -> client.consultarPorLote(List.of(101)))
+                .isInstanceOf(ExternalServiceUnavailableException.class)
+                .satisfies(error -> {
+                    var b = (BusinessException) error;
+                    assertThat(b.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                    assertThat(b.getCode()).isEqualTo(ErrorCodes.SERVICIO_REMOTO_NO_DISPONIBLE);
+                });
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Mapea 500 de pedidos-service a ExternalServiceUnavailableException")
+    void mapea500AServiceUnavailable() {
+        server.expect(requestTo(containsString("/pedidos")))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withServerError());
+
+        assertThatThrownBy(() -> client.consultarPorLote(List.of(101)))
+                .isInstanceOf(ExternalServiceUnavailableException.class)
+                .satisfies(error -> {
+                    var b = (BusinessException) error;
+                    assertThat(b.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                    assertThat(b.getCode()).isEqualTo(ErrorCodes.SERVICIO_REMOTO_NO_DISPONIBLE);
+                });
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Mapea falla de red a ExternalServiceUnavailableException")
+    void mapeaFallaDeRedAServiceUnavailable() {
+        server.expect(requestTo(containsString("/pedidos")))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withException(new IOException("Connection refused")));
+
+        assertThatThrownBy(() -> client.consultarPorLote(List.of(101)))
+                .isInstanceOf(ExternalServiceUnavailableException.class)
+                .satisfies(error -> {
+                    var b = (BusinessException) error;
+                    assertThat(b.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                    assertThat(b.getCode()).isEqualTo(ErrorCodes.SERVICIO_REMOTO_NO_DISPONIBLE);
+                });
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Rechaza respuesta parcial que omite alguno de los pedidos solicitados")
+    void rechazaRespuestaIncompleta() {
+        server.expect(requestTo(containsString("/pedidos")))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(queryParam("ids", "101,102"))
+                .andRespond(withSuccess("""
+                        [
+                          {
+                            "nroPedido": 101,
+                            "idDeposito": 4,
+                            "estado": "PENDIENTE",
+                            "peso": 5.0,
+                            "volumen": 0.02
+                          }
+                        ]
+                        """, MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> client.consultarPorLote(List.of(101, 102)))
+                .isInstanceOf(ExternalServiceUnavailableException.class)
+                .satisfies(error -> {
+                    var b = (BusinessException) error;
+                    assertThat(b.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                    assertThat(b.getCode()).isEqualTo(ErrorCodes.SERVICIO_REMOTO_NO_DISPONIBLE);
+                });
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Rechaza IDs sobrantes, nulos, duplicados o fraccionarios del proveedor")
+    void rechazaLotesIncompatibles() {
+        assertRespuestaIncompatible("[{\"nroPedido\":101,\"idDeposito\":4,\"estado\":\"PENDIENTE\",\"peso\":1,\"volumen\":1},"
+                + "{\"nroPedido\":102,\"idDeposito\":4,\"estado\":\"PENDIENTE\",\"peso\":1,\"volumen\":1}]");
+        assertRespuestaIncompatible("[{\"nroPedido\":null,\"idDeposito\":4,\"estado\":\"PENDIENTE\",\"peso\":1,\"volumen\":1}]");
+        assertRespuestaIncompatible("[{\"nroPedido\":101,\"idDeposito\":4,\"estado\":\"PENDIENTE\",\"peso\":1,\"volumen\":1},"
+                + "{\"nroPedido\":101,\"idDeposito\":4,\"estado\":\"PENDIENTE\",\"peso\":1,\"volumen\":1}]");
+        assertRespuestaIncompatible("[{\"nroPedido\":101.9,\"idDeposito\":4,\"estado\":\"PENDIENTE\",\"peso\":1,\"volumen\":1}]");
+    }
+
+    @Test
+    @DisplayName("Rechaza redirecciones aunque tengan un cuerpo aparentemente válido")
+    void rechazaRedireccion() {
+        server.expect(requestTo(containsString("/pedidos")))
+                .andRespond(withStatus(HttpStatus.FOUND).contentType(MediaType.APPLICATION_JSON)
+                        .body("[{\"nroPedido\":101}]"));
+
+        assertThatThrownBy(() -> client.consultarPorLote(List.of(101)))
+                .isInstanceOf(ExternalServiceUnavailableException.class);
+        server.verify();
+    }
+
+    private void assertRespuestaIncompatible(String body) {
+        setUp();
+        server.expect(requestTo(containsString("/pedidos")))
+                .andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
+        assertRespuestaIncompatible(List.of(101));
+    }
+
+    private void assertRespuestaIncompatible(List<Integer> ids) {
+        assertThatThrownBy(() -> client.consultarPorLote(ids))
+                .isInstanceOf(ExternalServiceUnavailableException.class)
+                .hasMessageNotContaining("marcador-remoto").hasNoCause()
+                .satisfies(error -> assertThat(((BusinessException) error).getCode())
+                        .isEqualTo(ErrorCodes.SERVICIO_REMOTO_NO_DISPONIBLE));
+        server.verify();
+    }
+}

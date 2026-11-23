@@ -64,5 +64,18 @@ public interface EntregaRepository extends JpaRepository<Entrega, Integer> {
      * Consulta entregas asignadas a un vehículo por su matrícula.
      */
     List<Entrega> findByVehiculo_CodMatricula(String codMatricula);
+
+    /**
+     * Verifica si un vehículo ya se encuentra asignado a una entrega activa
+     * (con estado vigente 'PLANIFICADO' o 'EN_CURSO') para prevenir doble asignación simultánea (RN06).
+     */
+    @Query("""
+        SELECT COUNT(e) > 0 FROM Entrega e
+        JOIN e.historicos h
+        WHERE UPPER(e.vehiculo.codMatricula) = UPPER(:matricula)
+          AND h.fechaFin IS NULL
+          AND UPPER(h.estado.nombre) IN ('PLANIFICADO', 'EN_CURSO')
+    """)
+    boolean existsByVehiculoInEntregaActiva(@Param("matricula") String matricula);
 }
 

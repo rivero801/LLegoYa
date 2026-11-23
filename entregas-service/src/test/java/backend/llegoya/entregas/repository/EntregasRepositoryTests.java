@@ -54,6 +54,9 @@ class EntregasRepositoryTests {
     @Autowired
     private HistoricoEstadoEntregaRepository historicoEstadoEntregaRepository;
 
+    @Autowired
+    private backend.llegoya.entregas.service.VehiculoService vehiculoService;
+
     private Estado estadoVehiculoDisponible;
     private Estado estadoVehiculoEnViaje;
     private Estado estadoEntregaPlanificado;
@@ -233,5 +236,61 @@ class EntregasRepositoryTests {
         assertEquals(2, historialPedido500.size());
         assertTrue(historialPedido500.stream().anyMatch(p -> p.getEstado().getNombre().equals("FALLIDA")));
         assertTrue(historialPedido500.stream().anyMatch(p -> p.getEstado().getNombre().equals("PENDIENTE")));
+    }
+
+    @Test
+    @DisplayName("Verifica existsByVehiculoInEntregaActiva y findPedidosConEntregaActiva (T28 / RN06 / RN07)")
+    void testConsultasT28VehiculoYPedidosActivos() {
+        Vehiculo vehiculo = vehiculoRepository.save(new Vehiculo("AG777ZZ", depositoCentral, estadoVehiculoDisponible, 1000.0, 6.0));
+
+        // 1. Al inicio, el vehículo y los pedidos no tienen entregas activas
+        assertFalse(entregaRepository.existsByVehiculoInEntregaActiva("AG777ZZ"));
+        assertTrue(paradaRepository.findPedidosConEntregaActiva(List.of(701, 702, 703)).isEmpty());
+
+        // 2. Crear Entrega en estado PLANIFICADO con paradas para 701 y 702
+        Entrega entrega = entregaRepository.save(new Entrega(vehiculo, LocalDateTime.now(), null));
+        HistoricoEstadoEntrega h = historicoEstadoEntregaRepository.save(
+                new HistoricoEstadoEntrega(entrega, estadoEntregaPlanificado, LocalDateTime.now(), null)
+        );
+        paradaRepository.save(new Parada(entrega, 701, idDireccionDestino, estadoParadaPendiente, 1));
+        paradaRepository.save(new Parada(entrega, 702, idDireccionDestino, estadoParadaPendiente, 2));
+
+        // Debe detectar vehículo con entrega activa (RN06)
+        assertTrue(entregaRepository.existsByVehiculoInEntregaActiva("AG777ZZ"));
+        assertTrue(entregaRepository.existsByVehiculoInEntregaActiva("ag777zz")); // case-insensitive
+
+        // Debe detectar pedidos con entrega activa (RN07)
+        List<Integer> activos = paradaRepository.findPedidosConEntregaActiva(List.of(701, 702, 703));
+        assertEquals(2, activos.size());
+        assertTrue(activos.contains(701));
+        assertTrue(activos.contains(702));
+        assertFalse(activos.contains(703));
+
+        // 3. Cerrar la entrega
+        h.setFechaFin(LocalDateTime.now());
+        historicoEstadoEntregaRepository.save(h);
+        historicoEstadoEntregaRepository.save(
+                new HistoricoEstadoEntrega(entrega, estadoEntregaFinalizado, LocalDateTime.now(), null)
+        );
+
+        // Ahora el vehículo y los pedidos están liberados
+        assertFalse(entregaRepository.existsByVehiculoInEntregaActiva("AG777ZZ"));
+        assertTrue(paradaRepository.findPedidosConEntregaActiva(List.of(701, 702, 703)).isEmpty());
+    }
+
+    @Test
+    @DisplayName("T28: matrícula normalizada no elude la entrega activa del vehículo")
+    void testMatriculaCanonicaEnEntregaActiva() {
+        Vehiculo vehiculo = vehiculoRepository.save(new Vehiculo("AUDT280", depositoCentral,
+                estadoVehiculoDisponible, 1000.0, 6.0));
+        Entrega entrega = entregaRepository.save(new Entrega(vehiculo, LocalDateTime.now(), null));
+        historicoEstadoEntregaRepository.save(new HistoricoEstadoEntrega(entrega, estadoEntregaPlanificado,
+                LocalDateTime.now(), null));
+
+        for (String matricula : List.of("AUDT280", "audt280", " AUDT280 ")) {
+            var error = assertThrows(backend.llegoya.commons.exception.BusinessException.class,
+                    () -> vehiculoService.obtenerDisponibleParaAsignacion(matricula));
+            assertEquals("VEHICULO_NO_DISPONIBLE", error.getCode());
+        }
     }
 }
