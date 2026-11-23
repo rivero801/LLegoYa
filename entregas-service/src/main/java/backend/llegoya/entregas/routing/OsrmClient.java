@@ -120,7 +120,20 @@ public class OsrmClient implements Ruteador {
                 .sorted(Comparator.comparing(destino -> destino.waypoint().waypointIndex()))
                 .map(WaypointConIndice::indiceOriginal)
                 .toList();
-        return new RutaPlanificada(orden, trip.distance(), trip.duration());
+        return new RutaPlanificada(orden, trip.distance(), trip.duration(), convertirTramos(trip, cantidadDestinos));
+    }
+
+    private List<RutaPlanificada.Tramo> convertirTramos(OsrmTrip trip, int cantidadDestinos) {
+        if (trip.legs() == null) {
+            return List.of();
+        }
+        if (trip.legs().size() != cantidadDestinos || trip.legs().stream().anyMatch(tramo ->
+                tramo == null || !esMedidaValida(tramo.distance()) || !esMedidaValida(tramo.duration()))) {
+            throw respuestaIncompleta();
+        }
+        return trip.legs().stream()
+                .map(tramo -> new RutaPlanificada.Tramo(tramo.distance(), tramo.duration()))
+                .toList();
     }
 
     private boolean esMedidaValida(Double medida) {
@@ -146,7 +159,10 @@ public class OsrmClient implements Ruteador {
     private record OsrmTripResponse(String code, List<OsrmTrip> trips, List<OsrmWaypoint> waypoints) {
     }
 
-    private record OsrmTrip(Double distance, Double duration) {
+    private record OsrmTrip(Double distance, Double duration, List<OsrmLeg> legs) {
+    }
+
+    private record OsrmLeg(Double distance, Double duration) {
     }
 
     private record OsrmWaypoint(@JsonProperty("waypoint_index") Integer waypointIndex) {
