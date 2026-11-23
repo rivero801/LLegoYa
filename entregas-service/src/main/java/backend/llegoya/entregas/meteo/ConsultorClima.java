@@ -11,10 +11,11 @@ import java.time.Duration;
 public interface ConsultorClima {
 
     /**
-     * Consulta el pronóstico horario para un punto y una ventana desde la hora actual.
+     * Consulta el pronóstico horario para un punto y una ventana que comienza en el
+     * instante de la consulta. Puede incluir muestras adyacentes a los extremos.
      *
      * @param punto   coordenadas WGS84 de la zona a evaluar
-     * @param ventana duración prevista de la entrega; determina cuántas horas se consultan
+     * @param ventana duración prevista de la entrega
      * @return pronóstico horario ordenado cronológicamente
      */
     PronosticoClima consultar(Coordenadas punto, Duration ventana);

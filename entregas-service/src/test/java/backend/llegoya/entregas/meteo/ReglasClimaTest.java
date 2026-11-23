@@ -68,6 +68,30 @@ class ReglasClimaTest {
         assertThat(reglas.evaluar(pronostico(hora(HORA, 0, 0, 200.0, 3))).apto()).isTrue();
     }
 
+    @Test
+    void conservaLosLimitesExactosDePrecipitacion() {
+        for (double valor : new double[]{Math.nextDown(20.0), 20.0, Math.nextUp(20.0)}) {
+            assertThat(reglas.evaluar(pronostico(hora(HORA, valor, 0, 1000, 0))).apto())
+                    .isEqualTo(valor < 20.0);
+        }
+    }
+
+    @Test
+    void conservaLosLimitesExactosDeRafagas() {
+        for (double valor : new double[]{Math.nextDown(70.0), 70.0, Math.nextUp(70.0)}) {
+            assertThat(reglas.evaluar(pronostico(hora(HORA, 0, valor, 1000, 0))).apto())
+                    .isEqualTo(valor < 70.0);
+        }
+    }
+
+    @Test
+    void conservaLosLimitesExactosDeVisibilidad() {
+        for (double valor : new double[]{Math.nextDown(200.0), 200.0, Math.nextUp(200.0)}) {
+            assertThat(reglas.evaluar(pronostico(hora(HORA, 0, 0, valor, 0))).apto())
+                    .isEqualTo(valor >= 200.0);
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {96, 99})
     void bloqueaConTormentaConGranizo(int codigo) {

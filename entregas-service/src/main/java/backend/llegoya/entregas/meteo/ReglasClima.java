@@ -31,34 +31,40 @@ public class ReglasClima {
         peorLluvia(pronostico).ifPresent(hora -> alertas.add(new AlertaClima(
                 TipoAlertaClima.LLUVIA_INTENSA, hora.hora(),
                 String.format(Locale.ROOT,
-                        "Lluvia intensa de %s mm/h prevista para %s (umbral %s mm/h).",
+                        "Lluvia intensa de %s mm/h prevista en la hora meteorológica que termina a las %s (umbral %s mm/h).",
                         hora.precipitacionMmHora(), hora.hora(), UMBRAL_LLUVIA_MM_H))));
 
         peorViento(pronostico).ifPresent(hora -> alertas.add(new AlertaClima(
                 TipoAlertaClima.RAFAGAS_VIENTO, hora.hora(),
                 String.format(Locale.ROOT,
-                        "Ráfagas de viento de %s km/h previstas para %s (umbral %s km/h).",
+                        "Ráfagas de viento de %s km/h previstas en la hora meteorológica que termina a las %s (umbral %s km/h).",
                         hora.rafagasVientoKmH(), hora.hora(), UMBRAL_RAFAGAS_KM_H))));
 
         peorVisibilidad(pronostico).ifPresent(hora -> alertas.add(new AlertaClima(
                 TipoAlertaClima.VISIBILIDAD_REDUCIDA, hora.hora(),
                 String.format(Locale.ROOT,
-                        "Visibilidad de %s m prevista para %s (umbral mínimo %s m).",
-                        hora.visibilidadMetros(), hora.hora(), UMBRAL_VISIBILIDAD_M))));
+                        "Visibilidad de %s m %s (umbral mínimo %s m).",
+                        hora.visibilidadMetros(), descripcionMuestra(hora), UMBRAL_VISIBILIDAD_M))));
 
         primeraTormentaGranizo(pronostico).ifPresent(hora -> alertas.add(new AlertaClima(
                 TipoAlertaClima.TORMENTA_CON_GRANIZO, hora.hora(),
                 String.format(Locale.ROOT,
-                        "Tormenta con granizo prevista para %s (código WMO %d).",
-                        hora.hora(), hora.codigoClima()))));
+                        "Tormenta con granizo %s (código WMO %d).",
+                        descripcionMuestra(hora), hora.codigoClima()))));
 
         return new EvaluacionClima(alertas.isEmpty(), alertas);
+    }
+
+    private String descripcionMuestra(HoraClima hora) {
+        return hora.instantaneaAdyacente()
+                ? "en la muestra horaria adyacente al recorrido (" + hora.hora() + ")"
+                : "en la muestra horaria de las " + hora.hora();
     }
 
     private Optional<HoraClima> peorLluvia(PronosticoClima pronostico) {
         HoraClima peor = null;
         for (HoraClima hora : pronostico.horas()) {
-            if (hora.precipitacionMmHora() >= UMBRAL_LLUVIA_MM_H
+            if (hora.evaluarHoraPrecedente() && hora.precipitacionMmHora() >= UMBRAL_LLUVIA_MM_H
                     && (peor == null || hora.precipitacionMmHora() > peor.precipitacionMmHora())) {
                 peor = hora;
             }
@@ -69,7 +75,7 @@ public class ReglasClima {
     private Optional<HoraClima> peorViento(PronosticoClima pronostico) {
         HoraClima peor = null;
         for (HoraClima hora : pronostico.horas()) {
-            if (hora.rafagasVientoKmH() >= UMBRAL_RAFAGAS_KM_H
+            if (hora.evaluarHoraPrecedente() && hora.rafagasVientoKmH() >= UMBRAL_RAFAGAS_KM_H
                     && (peor == null || hora.rafagasVientoKmH() > peor.rafagasVientoKmH())) {
                 peor = hora;
             }
@@ -80,7 +86,7 @@ public class ReglasClima {
     private Optional<HoraClima> peorVisibilidad(PronosticoClima pronostico) {
         HoraClima peor = null;
         for (HoraClima hora : pronostico.horas()) {
-            if (hora.visibilidadMetros() < UMBRAL_VISIBILIDAD_M
+            if (hora.evaluarInstantaneos() && hora.visibilidadMetros() < UMBRAL_VISIBILIDAD_M
                     && (peor == null || hora.visibilidadMetros() < peor.visibilidadMetros())) {
                 peor = hora;
             }
@@ -90,6 +96,7 @@ public class ReglasClima {
 
     private Optional<HoraClima> primeraTormentaGranizo(PronosticoClima pronostico) {
         return pronostico.horas().stream()
+                .filter(HoraClima::evaluarInstantaneos)
                 .filter(hora -> CODIGOS_TORMENTA_GRANIZO.contains(hora.codigoClima()))
                 .findFirst();
     }

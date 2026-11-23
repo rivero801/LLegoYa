@@ -2,14 +2,33 @@ package backend.llegoya.entregas.meteo;
 
 import java.time.Instant;
 
-/** Condiciones previstas para una hora concreta, en las unidades de RN02. */
+/**
+ * Condiciones previstas en las unidades de RN02. La hora es el cierre del agregado
+ * y el instante de la muestra puntual. Una muestra puntual adyacente queda fuera
+ * del recorrido y se usa como referencia conservadora.
+ */
 public record HoraClima(
         Instant hora,
         double precipitacionMmHora,
         double rafagasVientoKmH,
         double visibilidadMetros,
-        int codigoClima
+        int codigoClima,
+        boolean evaluarHoraPrecedente,
+        boolean evaluarInstantaneos,
+        boolean instantaneaAdyacente
 ) {
+
+    public HoraClima(Instant hora, double precipitacionMmHora, double rafagasVientoKmH,
+                    double visibilidadMetros, int codigoClima) {
+        this(hora, precipitacionMmHora, rafagasVientoKmH, visibilidadMetros, codigoClima, true, true);
+    }
+
+    public HoraClima(Instant hora, double precipitacionMmHora, double rafagasVientoKmH,
+                    double visibilidadMetros, int codigoClima,
+                    boolean evaluarHoraPrecedente, boolean evaluarInstantaneos) {
+        this(hora, precipitacionMmHora, rafagasVientoKmH, visibilidadMetros, codigoClima,
+                evaluarHoraPrecedente, evaluarInstantaneos, false);
+    }
 
     public HoraClima {
         if (hora == null) {
