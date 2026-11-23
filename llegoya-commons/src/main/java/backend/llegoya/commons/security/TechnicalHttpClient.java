@@ -71,7 +71,8 @@ public final class TechnicalHttpClient {
     private static void validateEndpoint(URI uri) {
         if (!("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
                 || uri.getHost() == null || uri.getUserInfo() != null
-                || uri.getQuery() != null || uri.getFragment() != null) {
+                || uri.getQuery() != null || uri.getFragment() != null
+                || uri.getRawAuthority().endsWith(":") || uri.getPort() == 0 || uri.getPort() > 65_535) {
             throw new IllegalArgumentException("Configuración de URI técnica inválida");
         }
     }

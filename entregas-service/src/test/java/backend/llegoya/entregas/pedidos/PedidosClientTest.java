@@ -21,9 +21,13 @@ import backend.llegoya.commons.exception.ExternalServiceUnavailableException;
 import backend.llegoya.commons.exception.ResourceNotFoundException;
 import java.io.IOException;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -31,6 +35,16 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 class PedidosClientTest {
+
+    private static final String PEDIDO = """
+            {"nroPedido":101,"idDeposito":4,"estado":"PENDIENTE","peso":0.2,"volumen":0.1,"esFragil":false,
+             "direccionDestino":{"idDireccion":88,"calle":"Falsa","altura":10,"ciudad":"Córdoba","provincia":"Córdoba",
+             "piso":null,"departamento":null,"barrio":null,"codigoPostal":null,"latitud":null,"longitud":null}}
+            """;
+    private static final String AUSENCIA_CONFIRMADA = """
+            {"timestamp":"2026-11-23T12:00:00Z","status":404,"error":"Not Found","code":"PEDIDOS_NO_ENCONTRADOS",
+             "message":"marcador-remoto [999]","path":"/pedidos?ids=999","correlationId":"correlacion-prueba"}
+            """;
 
     private MockRestServiceServer server;
     private PedidosClient client;
@@ -125,22 +139,95 @@ class PedidosClientTest {
                 .andExpect(queryParam("ids", "999"))
                 .andRespond(withStatus(HttpStatus.NOT_FOUND)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .body("""
-                                {
-                                  "status": 404,
-                                  "code": "PEDIDOS_NO_ENCONTRADOS",
-                                  "message": "No existen pedidos registrados para los siguientes IDs: [999]."
-                                }
-                                """));
+                        .body(AUSENCIA_CONFIRMADA));
 
         assertThatThrownBy(() -> client.consultarPorLote(List.of(999)))
                 .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessageNotContaining("marcador-remoto").hasNoCause()
                 .satisfies(error -> {
                     var b = (BusinessException) error;
                     assertThat(b.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
                     assertThat(b.getCode()).isEqualTo(ErrorCodes.RECURSO_NO_ENCONTRADO);
                 });
         server.verify();
+    }
+
+    @ParameterizedTest
+    @MethodSource("respuestas404Invalidas")
+    void rechaza404SinConfirmacionContractual(String body) {
+        server.expect(requestTo(containsString("/pedidos")))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_JSON).body(body));
+        assertRespuestaIncompatible(List.of(101));
+    }
+
+    static Stream<String> respuestas404Invalidas() {
+        return Stream.of("", "{}", "<html>marcador-remoto</html>", "{",
+                AUSENCIA_CONFIRMADA.replace("PEDIDOS_NO_ENCONTRADOS", "OTRO_CODIGO"),
+                AUSENCIA_CONFIRMADA.replace("\"code\":\"PEDIDOS_NO_ENCONTRADOS\",", ""),
+                AUSENCIA_CONFIRMADA.replace("\"PEDIDOS_NO_ENCONTRADOS\"", "123"),
+                AUSENCIA_CONFIRMADA.replace("404", "\"404\""),
+                AUSENCIA_CONFIRMADA.replace("404", "503"),
+                AUSENCIA_CONFIRMADA.replace("2026-11-23T12:00:00Z", "fecha-invalida"),
+                AUSENCIA_CONFIRMADA.replace("\"correlacion-prueba\"", "null"),
+                AUSENCIA_CONFIRMADA.replace("\"message\":\"marcador-remoto [999]\",", ""));
+    }
+
+    @ParameterizedTest
+    @MethodSource("pedidosInvalidos")
+    void rechazaCamposIncompatiblesSinCoercion(String pedido) {
+        assertRespuestaIncompatible("[" + pedido + "]");
+    }
+
+    static Stream<String> pedidosInvalidos() {
+        return Stream.of(
+                campoInvalido("nroPedido", "101", "101.9", "\"101\"", "null", "2147483648", "0"),
+                campoInvalido("idDeposito", "4", "4.9", "\"4\"", "null", "2147483648", "0"),
+                campoInvalido("peso", "0.2", "\"0.2\"", "0", "-1", "null", "NaN", "Infinity", "1e400", "1e-400"),
+                campoInvalido("volumen", "0.1", "\"0.1\"", "0", "-1", "null", "NaN", "Infinity", "1e400"),
+                campoInvalido("esFragil", "false", "\"false\"", "0", "null"),
+                campoInvalido("estado", "\"PENDIENTE\"", "null", "7", "\"DESCONOCIDO\""),
+                campoInvalido("idDireccion", "88", "0", "\"88\"", "2147483648"),
+                campoInvalido("altura", "10", "0", "10.5", "\"10\""),
+                campoInvalido("calle", "\"Falsa\"", "\"\"", "12", "null"),
+                campoInvalido("ciudad", "\"Córdoba\"", "\" \"", "null"),
+                campoInvalido("provincia", "\"Córdoba\"", "false"),
+                campoInvalido("piso", "null", "3"),
+                campoInvalido("departamento", "null", "[]"),
+                campoInvalido("barrio", "null", "false"),
+                campoInvalido("codigoPostal", "null", "5000"),
+                campoInvalido("latitud", "null", "\"-31\"", "90.0000000000001"),
+                campoInvalido("longitud", "null", "1e400", "-181"),
+                Stream.of(PEDIDO.replaceFirst("\"direccionDestino\":\\{[^}]*}", "\"direccionDestino\":null"),
+                        PEDIDO.replace("\"peso\":0.2,", ""), PEDIDO.replace("\"idDireccion\":88,", "")))
+                .flatMap(pedidos -> pedidos);
+    }
+
+    private static Stream<String> campoInvalido(String campo, String original, String... reemplazos) {
+        String prefijo = "\"" + campo + "\":";
+        return Stream.of(reemplazos).map(valor -> PEDIDO.replace(prefijo + original, prefijo + valor));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"EN_RUTA", "ENTREGADO", "DEVUELTO", "CANCELADO"})
+    void aceptaEstadosReconocidosYDireccionConOpcionalesNulos(String estado) {
+        server.expect(requestTo(containsString("/pedidos")))
+                .andRespond(withSuccess("[" + PEDIDO.replace("PENDIENTE", estado) + "]", MediaType.APPLICATION_JSON));
+        assertThat(client.consultarPorLote(List.of(101))).singleElement().satisfies(pedido -> {
+            assertThat(pedido.estado()).isEqualTo(estado);
+            assertThat(pedido.direccionDestino()).isEqualTo(
+                    new DireccionDTO(88, "Falsa", 10, null, null, null, "Córdoba", "Córdoba", null, null, null));
+        });
+        server.verify();
+    }
+
+    @Test
+    void rechazaDuplicadosYElementoNuloConCardinalidadCorrecta() {
+        for (String segundo : List.of(PEDIDO, "null")) {
+            setUp();
+            server.expect(requestTo(containsString("/pedidos")))
+                    .andRespond(withSuccess("[" + PEDIDO + "," + segundo + "]", MediaType.APPLICATION_JSON));
+            assertRespuestaIncompatible(List.of(101, 102));
+        }
     }
 
     @Test
@@ -257,8 +344,13 @@ class PedidosClientTest {
         setUp();
         server.expect(requestTo(containsString("/pedidos")))
                 .andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
-        assertThatThrownBy(() -> client.consultarPorLote(List.of(101)))
+        assertRespuestaIncompatible(List.of(101));
+    }
+
+    private void assertRespuestaIncompatible(List<Integer> ids) {
+        assertThatThrownBy(() -> client.consultarPorLote(ids))
                 .isInstanceOf(ExternalServiceUnavailableException.class)
+                .hasMessageNotContaining("marcador-remoto").hasNoCause()
                 .satisfies(error -> assertThat(((BusinessException) error).getCode())
                         .isEqualTo(ErrorCodes.SERVICIO_REMOTO_NO_DISPONIBLE));
         server.verify();

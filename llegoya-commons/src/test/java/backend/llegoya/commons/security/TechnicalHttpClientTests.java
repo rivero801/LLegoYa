@@ -13,6 +13,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,6 +27,26 @@ class TechnicalHttpClientTests {
     private HttpServer local;
     private HttpServer foreign;
     private int expiresIn = 300;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://127.0.0.1", "http://127.0.0.1:1", "https://127.0.0.1:65535"})
+    void acceptsImplicitAndValidPorts(String endpoint) {
+        var uri = URI.create(endpoint);
+        assertThat(new TechnicalHttpClient("test-client", "", uri, uri).restClient()).isNotNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://127.0.0.1:0", "http://127.0.0.1:65536", "http://127.0.0.1:-1",
+            "http://127.0.0.1:abc", "http://127.0.0.1:", "ftp://127.0.0.1",
+            "http://synthetic@127.0.0.1", "http://127.0.0.1?x=1", "http://127.0.0.1#fragment"})
+    void rejectsInvalidEndpointsForBothDestinations(String endpoint) {
+        var invalid = URI.create(endpoint);
+        var valid = URI.create("http://127.0.0.1");
+        assertThatThrownBy(() -> new TechnicalHttpClient("test-client", "", valid, invalid))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Configuración de URI técnica inválida");
+        assertThatThrownBy(() -> new TechnicalHttpClient("test-client", "", invalid, valid))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Configuración de URI técnica inválida");
+    }
 
     @BeforeEach
     void setup() throws IOException {

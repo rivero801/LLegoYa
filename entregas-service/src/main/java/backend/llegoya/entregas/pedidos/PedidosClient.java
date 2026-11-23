@@ -1,18 +1,22 @@
 package backend.llegoya.entregas.pedidos;
 
+import backend.llegoya.commons.dto.DireccionDTO;
 import backend.llegoya.commons.dto.PedidoResumenDTO;
 import backend.llegoya.commons.exception.BadRequestException;
 import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.commons.exception.ExternalServiceUnavailableException;
 import backend.llegoya.commons.exception.ResourceNotFoundException;
 import backend.llegoya.commons.security.TechnicalHttpClient;
+import java.io.InputStream;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import tools.jackson.core.JacksonException;
@@ -28,8 +32,10 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class PedidosClient implements ConsultorPedidos {
     private static final String SERVICIO_NO_DISPONIBLE = "El servicio de pedidos no está disponible.";
+    private static final Set<String> ESTADOS_PEDIDO = Set.of("PENDIENTE", "EN_RUTA", "ENTREGADO", "DEVUELTO", "CANCELADO");
     private static final JsonMapper JSON = JsonMapper.builder()
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .build();
 
@@ -62,15 +68,13 @@ public class PedidosClient implements ConsultorPedidos {
                     .uri(uriBuilder -> uriBuilder.path("/pedidos").queryParam("ids", idsParam).build())
                     .retrieve()
                     .onStatus(status -> status.value() != 200, (request, response) -> {
-                        if (response.getStatusCode().value() == 404) {
+                        if (response.getStatusCode().value() == 404 && ausenciaConfirmada(response.getBody())) {
                             throw new ResourceNotFoundException(ErrorCodes.RECURSO_NO_ENCONTRADO,
                                     "Uno o más pedidos no fueron encontrados en pedidos-service.");
                         }
                         throw servicioNoDisponible();
                     })
                     .body(String.class);
-        } catch (ResourceAccessException exception) {
-            throw servicioNoDisponible();
         } catch (RestClientException exception) {
             throw servicioNoDisponible();
         }
@@ -90,20 +94,101 @@ public class PedidosClient implements ConsultorPedidos {
                 if (nodo == null || !nodo.isObject()) {
                     throw servicioNoDisponible();
                 }
-                JsonNode id = nodo.get("nroPedido");
-                if (id == null || !id.isIntegralNumber() || !id.canConvertToInt()
-                        || !recibidos.add(id.intValue()) || !esperados.contains(id.intValue())) {
+                int id = enteroPositivo(nodo.path("nroPedido"));
+                if (!recibidos.add(id) || !esperados.contains(id)) {
                     throw servicioNoDisponible();
                 }
-                pedidos.add(JSON.treeToValue(nodo, PedidoResumenDTO.class));
-            }
-            if (!recibidos.equals(esperados)) {
-                throw servicioNoDisponible();
+                pedidos.add(parsearPedido(nodo, id));
             }
             return pedidos;
         } catch (JacksonException | IllegalArgumentException exception) {
             throw servicioNoDisponible();
         }
+    }
+
+    private boolean ausenciaConfirmada(InputStream cuerpo) {
+        try {
+            JsonNode error = JSON.readTree(cuerpo);
+            if (error == null || !error.isObject()
+                    || !error.path("status").isIntegralNumber()
+                    || !error.path("status").canConvertToInt() || error.path("status").intValue() != 404
+                    || !ErrorCodes.PEDIDOS_NO_ENCONTRADOS.equals(error.path("code").textValue())
+                    || !textoNoVacio(error.path("timestamp")) || !textoNoVacio(error.path("error"))
+                    || !textoNoVacio(error.path("message")) || !textoNoVacio(error.path("path"))
+                    || !textoNoVacio(error.path("correlationId"))) {
+                return false;
+            }
+            Instant.parse(error.path("timestamp").textValue());
+            return true;
+        } catch (JacksonException | DateTimeParseException exception) {
+            return false;
+        }
+    }
+
+    private PedidoResumenDTO parsearPedido(JsonNode nodo, int id) {
+        int deposito = enteroPositivo(nodo.path("idDeposito"));
+        JsonNode estado = nodo.path("estado");
+        JsonNode fragil = nodo.path("esFragil");
+        if (!estado.isTextual() || !ESTADOS_PEDIDO.contains(estado.textValue()) || !fragil.isBoolean()) {
+            throw servicioNoDisponible();
+        }
+        return new PedidoResumenDTO(id, deposito, estado.textValue(),
+                magnitud(nodo.path("peso")), magnitud(nodo.path("volumen")),
+                fragil.booleanValue(), direccion(nodo.path("direccionDestino")));
+    }
+
+    private DireccionDTO direccion(JsonNode nodo) {
+        if (!nodo.isObject()) {
+            throw servicioNoDisponible();
+        }
+        return new DireccionDTO(enteroPositivo(nodo.path("idDireccion")),
+                textoDireccion(nodo.path("calle"), 255, true), enteroPositivo(nodo.path("altura")),
+                textoDireccion(nodo.path("piso"), 50, false), textoDireccion(nodo.path("departamento"), 50, false),
+                textoDireccion(nodo.path("barrio"), 100, false), textoDireccion(nodo.path("ciudad"), 100, true),
+                textoDireccion(nodo.path("provincia"), 100, true), textoDireccion(nodo.path("codigoPostal"), 20, false),
+                coordenada(nodo.path("latitud"), 90), coordenada(nodo.path("longitud"), 180));
+    }
+
+    private int enteroPositivo(JsonNode nodo) {
+        if (!nodo.isIntegralNumber() || !nodo.canConvertToInt() || nodo.intValue() <= 0) {
+            throw servicioNoDisponible();
+        }
+        return nodo.intValue();
+    }
+
+    private double magnitud(JsonNode nodo) {
+        if (!nodo.isNumber()) {
+            throw servicioNoDisponible();
+        }
+        double valor = nodo.doubleValue();
+        if (!Double.isFinite(valor) || valor <= 0) {
+            throw servicioNoDisponible();
+        }
+        return valor;
+    }
+
+    private String textoDireccion(JsonNode nodo, int maximo, boolean requerido) {
+        if (!requerido && (nodo.isNull() || nodo.isMissingNode())) {
+            return null;
+        }
+        if (!nodo.isTextual() || nodo.textValue().length() > maximo || (requerido && !textoNoVacio(nodo))) {
+            throw servicioNoDisponible();
+        }
+        return nodo.textValue();
+    }
+
+    private boolean textoNoVacio(JsonNode nodo) {
+        return nodo.isTextual() && !nodo.textValue().isBlank();
+    }
+
+    private Double coordenada(JsonNode nodo, int limite) {
+        if (nodo.isNull() || nodo.isMissingNode()) {
+            return null;
+        }
+        if (!nodo.isNumber() || nodo.decimalValue().abs().compareTo(BigDecimal.valueOf(limite)) > 0) {
+            throw servicioNoDisponible();
+        }
+        return nodo.doubleValue();
     }
 
     private ExternalServiceUnavailableException servicioNoDisponible() {
