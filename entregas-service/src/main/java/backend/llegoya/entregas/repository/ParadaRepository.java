@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 
 @Repository
@@ -46,6 +47,21 @@ public interface ParadaRepository extends JpaRepository<Parada, Integer> {
           AND UPPER(h.estado.nombre) IN ('PLANIFICADO', 'EN_CURSO')
     """)
     boolean existsByNroPedidoInEntregaActiva(@Param("nroPedido") Integer nroPedido);
+
+    /**
+     * Retorna los nroPedido de la colección dada que ya se encuentran asociados a una parada
+     * en una entrega activa (con estado vigente 'PLANIFICADO' o 'EN_CURSO') para prevenir
+     * doble asignación simultánea (RN07).
+     */
+    @Query("""
+        SELECT DISTINCT p.nroPedido FROM Parada p
+        JOIN p.entrega e
+        JOIN e.historicos h
+        WHERE p.nroPedido IN :pedidosIds
+          AND h.fechaFin IS NULL
+          AND UPPER(h.estado.nombre) IN ('PLANIFICADO', 'EN_CURSO')
+    """)
+    List<Integer> findPedidosConEntregaActiva(@Param("pedidosIds") Collection<Integer> pedidosIds);
 
     /**
      * Retorna las paradas activas asociadas a un pedido (si existieran en entregas PLANIFICADO o EN_CURSO).
