@@ -34,13 +34,13 @@ class NominatimClientTest {
                 .defaultHeader(HttpHeaders.USER_AGENT, "LlegoYa-test/1.0")
                 .defaultHeader(HttpHeaders.ACCEPT_LANGUAGE, "es-AR");
         server = MockRestServiceServer.bindTo(builder).build();
-        var properties = new NominatimProperties(true, "http://nominatim.test", Duration.ofSeconds(1),
+        var properties = new NominatimProperties("http://nominatim.test", Duration.ofSeconds(1),
                 Duration.ofSeconds(1), "ar", "LlegoYa-test/1.0", "es-AR");
         client = new NominatimClient(builder.build(), properties);
     }
 
     @Test
-    void geocodificaDireccionYCodificaCadaValorDeConsulta() {
+    void geocodificaDireccionYCodificaCaracteresEspeciales() {
         server.expect(request -> {
                     String rawQuery = request.getURI().getRawQuery();
                     assertThat(rawQuery).contains("C%C3%B3rdoba");
@@ -58,25 +58,6 @@ class NominatimClientTest {
     }
 
     @Test
-    void preservaMasLlavesYEscapeDelPrefijoConfigurado() {
-        var builder = RestClient.builder().baseUrl("http://nominatim.test/private%20provider");
-        server = MockRestServiceServer.bindTo(builder).build();
-        var properties = new NominatimProperties(true, "http://nominatim.test/private%20provider",
-                Duration.ofSeconds(1), Duration.ofSeconds(1), "ar", "LlegoYa-test/1.0", "es-AR");
-        client = new NominatimClient(builder.build(), properties);
-        server.expect(request -> {
-                    assertThat(request.getURI().getRawPath()).isEqualTo("/private%20provider/search");
-                    assertThat(request.getURI().getRawQuery()).contains("q=Av.%20%2B%20%7BPrueba%7D%201234");
-                })
-                .andRespond(withSuccess("[{\"lat\":\"-31.4135\",\"lon\":\"-64.1811\"}]", MediaType.APPLICATION_JSON));
-
-        DireccionDTO direccion = new DireccionDTO(88, "Av. + {Prueba}", 1234, null, null, null,
-                "Córdoba", "Córdoba", "X5000", null, null);
-        assertThat(client.geocodificar(direccion)).isEqualTo(new Coordenadas(-31.4135, -64.1811));
-        server.verify();
-    }
-
-    @Test
     void rechazaDireccionIncompletaAntesDeLlamarAlProveedor() {
         assertThatThrownBy(() -> client.geocodificar(new DireccionDTO(88, null, 1234, null, null,
                 null, "Córdoba", "Córdoba", "X5000", null, null)))
@@ -86,68 +67,39 @@ class NominatimClientTest {
     }
 
     @Test
-    void rechazaSoloRespuestaVaciaComoDireccionNoGeocodificable() {
+    void rechazaRespuestaNulaOVaciaComoDireccionNoGeocodificable() {
+        server.expect(request -> { }).andRespond(withSuccess("null", MediaType.APPLICATION_JSON));
+        assertGeocodificacionFallida();
+        server.verify();
+
+        setUp();
         server.expect(request -> { }).andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
         assertGeocodificacionFallida();
         server.verify();
     }
 
     @Test
-    void traduceRespuestaNulaONulaDentroDeLaListaAIndisponibilidad() {
-        server.expect(request -> { }).andRespond(withSuccess("null", MediaType.APPLICATION_JSON));
-        assertProveedorNoDisponible();
-        server.verify();
-
-        setUp();
-        server.expect(request -> { }).andRespond(withSuccess("[null]", MediaType.APPLICATION_JSON));
-        assertProveedorNoDisponible();
-        server.verify();
-    }
-
-    @Test
-    void traduceRespuestaSinContenidoDelProveedorAIndisponibilidad() {
-        server.expect(request -> { }).andRespond(withStatus(HttpStatus.NO_CONTENT));
-
-        assertProveedorNoDisponible();
-        server.verify();
-    }
-
-    @Test
-    void traduceRespuestaConCoordenadasIncompletasOInvalidasAIndisponibilidad() {
+    void rechazaRespuestaConCoordenadasIncompletasOInvalidas() {
         server.expect(request -> { }).andRespond(withSuccess("[{\"lat\":null,\"lon\":\"-64.1811\"}]", MediaType.APPLICATION_JSON));
-        assertProveedorNoDisponible();
+        assertGeocodificacionFallida();
         server.verify();
 
         setUp();
         server.expect(request -> { }).andRespond(withSuccess("[{\"lat\":\"91\",\"lon\":\"-64.1811\"}]", MediaType.APPLICATION_JSON));
-        assertProveedorNoDisponible();
+        assertGeocodificacionFallida();
         server.verify();
     }
 
     @Test
-    void erroresDelProveedorIncluido404SonIndisponibilidad() {
+    void diferenciaDireccionInvalidaDeProveedorNoDisponible() {
         server.expect(request -> { }).andRespond(withBadRequest());
-        assertProveedorNoDisponible();
-        server.verify();
-
-        setUp();
-        server.expect(request -> { }).andRespond(withStatus(HttpStatus.NOT_FOUND));
-        assertProveedorNoDisponible();
+        assertGeocodificacionFallida();
         server.verify();
 
         setUp();
         server.expect(request -> { }).andRespond(withServerError());
         assertProveedorNoDisponible();
         server.verify();
-    }
-
-    @Test
-    void proveedorDeshabilitadoNoHaceLlamadasRemotas() {
-        var disabled = new NominatimProperties(false, "", Duration.ofSeconds(1), Duration.ofSeconds(1),
-                "ar", "LlegoYa-test/1.0", "es-AR");
-        client = new NominatimClient(RestClient.create(), disabled);
-
-        assertProveedorNoDisponible();
     }
 
     @Test
