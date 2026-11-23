@@ -16,6 +16,10 @@ public record NominatimProperties(
         String acceptLanguage
 ) {
 
+    private static final String PUBLIC_HOST = "nominatim.openstreetmap.org";
+    private static final int MIN_PORT = 1;
+    private static final int MAX_PORT = 65535;
+
     public NominatimProperties {
         if (connectTimeout == null || connectTimeout.isZero() || connectTimeout.isNegative()
                 || readTimeout == null || readTimeout.isZero() || readTimeout.isNegative()) {
@@ -29,25 +33,36 @@ public record NominatimProperties(
         acceptLanguage = required(acceptLanguage, "El idioma de Nominatim es obligatorio.");
         rejectControlCharacters(userAgent, "El User-Agent de Nominatim contiene caracteres inválidos.");
         rejectControlCharacters(acceptLanguage, "El idioma de Nominatim contiene caracteres inválidos.");
+        if (acceptLanguage.indexOf(':') >= 0) {
+            throw new IllegalArgumentException("El idioma de Nominatim no puede contener encabezados.");
+        }
         try {
             Locale.LanguageRange.parse(acceptLanguage);
         } catch (IllegalArgumentException exception) {
             throw new IllegalArgumentException("El idioma de Nominatim no tiene un formato válido.");
         }
-        if (enabled) {
-            URI endpoint = URI.create(required(baseUrl, "La URL de Nominatim es obligatoria."));
+
+        String configuredBaseUrl = baseUrl == null ? "" : baseUrl.trim();
+        if (enabled || !configuredBaseUrl.isEmpty()) {
+            if (configuredBaseUrl.isEmpty()) {
+                throw new IllegalArgumentException("La URL de Nominatim es obligatoria.");
+            }
+            URI endpoint = URI.create(configuredBaseUrl);
             if (!("https".equalsIgnoreCase(endpoint.getScheme()) || "http".equalsIgnoreCase(endpoint.getScheme()))
                     || endpoint.getHost() == null || endpoint.getUserInfo() != null
                     || endpoint.getQuery() != null || endpoint.getFragment() != null) {
                 throw new IllegalArgumentException("La URL de Nominatim no es válida.");
             }
-            if ("nominatim.openstreetmap.org".equalsIgnoreCase(endpoint.getHost())) {
+            int port = endpoint.getPort();
+            if (port != -1 && (port < MIN_PORT || port > MAX_PORT)) {
+                throw new IllegalArgumentException("El puerto de Nominatim debe estar entre 1 y 65535.");
+            }
+            if (PUBLIC_HOST.equals(normalizeHost(endpoint.getHost()))) {
                 throw new IllegalArgumentException("No se permite usar el Nominatim público con direcciones de entrega.");
             }
-            baseUrl = endpoint.toASCIIString();
-        } else {
-            baseUrl = baseUrl == null ? "" : baseUrl.trim();
+            configuredBaseUrl = endpoint.toASCIIString();
         }
+        baseUrl = configuredBaseUrl;
     }
 
     private static String required(String value, String message) {
@@ -61,5 +76,13 @@ public record NominatimProperties(
         if (value.chars().anyMatch(Character::isISOControl)) {
             throw new IllegalArgumentException(message);
         }
+    }
+
+    private static String normalizeHost(String host) {
+        int end = host.length();
+        while (end > 0 && host.charAt(end - 1) == '.') {
+            end--;
+        }
+        return host.substring(0, end).toLowerCase(Locale.ROOT);
     }
 }
