@@ -4,6 +4,9 @@ import backend.llegoya.commons.dto.DireccionDTO;
 import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.commons.exception.ExternalServiceUnavailableException;
 import backend.llegoya.commons.exception.UnprocessableEntityException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
@@ -31,25 +34,23 @@ public class NominatimClient implements Geocodificador {
     @Override
     public Coordenadas geocodificar(DireccionDTO direccion) {
         String consulta = consultaDe(direccion);
+        if (!properties.enabled()) {
+            throw proveedorNoDisponible();
+        }
         try {
             List<NominatimResult> resultados = restClient.get()
-                    .uri(uriBuilder -> uriBuilder.path("/search")
-                            .queryParam("q", consulta)
-                            .queryParam("format", "jsonv2")
-                            .queryParam("limit", 1)
-                            .queryParam("countrycodes", properties.countryCode())
-                            .build())
+                    .uri(uriDeBusqueda(consulta))
                     .retrieve()
-                    .onStatus(this::esDireccionInvalida, (request, response) -> {
-                        throw direccionInvalida("No se pudo geocodificar la dirección indicada.");
-                    })
                     .onStatus(this::esProveedorNoDisponible, (request, response) -> {
                         throw proveedorNoDisponible();
                     })
                     .body(new ParameterizedTypeReference<>() { });
 
-            if (resultados == null || resultados.isEmpty() || resultados.getFirst() == null) {
+            if (resultados != null && resultados.isEmpty()) {
                 throw direccionInvalida("No se encontró una ubicación para la dirección indicada.");
+            }
+            if (resultados == null || resultados.getFirst() == null) {
+                throw proveedorNoDisponible();
             }
             return resultados.getFirst().coordenadas();
         } catch (UnprocessableEntityException | ExternalServiceUnavailableException exception) {
@@ -59,14 +60,20 @@ public class NominatimClient implements Geocodificador {
         }
     }
 
-    private boolean esDireccionInvalida(HttpStatusCode status) {
-        int value = status.value();
-        return value == 400 || value == 404 || value == 422;
+    private boolean esProveedorNoDisponible(HttpStatusCode status) {
+        return status.isError() || status.is3xxRedirection();
     }
 
-    private boolean esProveedorNoDisponible(HttpStatusCode status) {
-        return status.is3xxRedirection() || status.value() == 429 || status.is5xxServerError()
-                || status.value() == 401 || status.value() == 403;
+    private URI uriDeBusqueda(String consulta) {
+        String baseUrl = properties.baseUrl();
+        String separator = baseUrl.endsWith("/") ? "" : "/";
+        String query = "q=" + encodeQueryValue(consulta)
+                + "&format=jsonv2&limit=1&countrycodes=" + encodeQueryValue(properties.countryCode());
+        return URI.create(baseUrl + separator + "search?" + query);
+    }
+
+    private String encodeQueryValue(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
     private String consultaDe(DireccionDTO direccion) {
@@ -93,14 +100,12 @@ public class NominatimClient implements Geocodificador {
     private record NominatimResult(String lat, String lon) {
         Coordenadas coordenadas() {
             if (lat == null || lat.isBlank() || lon == null || lon.isBlank()) {
-                throw new UnprocessableEntityException(ErrorCodes.GEOCODIFICACION_FALLIDA,
-                        "Nominatim devolvió coordenadas incompletas.");
+                throw new ExternalServiceUnavailableException(PROVIDER_UNAVAILABLE);
             }
             try {
                 return new Coordenadas(Double.parseDouble(lat), Double.parseDouble(lon));
             } catch (IllegalArgumentException exception) {
-                throw new UnprocessableEntityException(ErrorCodes.GEOCODIFICACION_FALLIDA,
-                        "Nominatim devolvió coordenadas inválidas.");
+                throw new ExternalServiceUnavailableException(PROVIDER_UNAVAILABLE);
             }
         }
     }
