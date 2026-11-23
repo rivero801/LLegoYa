@@ -27,6 +27,13 @@ public class EntregaEstadoController {
     @PatchMapping("/{id}/inicio")
     @PreAuthorize("hasRole('REPARTIDOR')")
     @ResponseStatus(HttpStatus.OK)
+    @Operation(summary = "Iniciar una entrega", description = "Inicia el recorrido y notifica a pedidos-service para pasar los pedidos a EN_RUTA.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Entrega iniciada"),
+            @ApiResponse(responseCode = "404", description = "Entrega inexistente"),
+            @ApiResponse(responseCode = "409", description = "Estado incompatible"),
+            @ApiResponse(responseCode = "503", description = "No se pudo notificar a pedidos-service")
+    })
     public void iniciar(@PathVariable Integer id) {
         entregaEstadoService.iniciar(id);
     }

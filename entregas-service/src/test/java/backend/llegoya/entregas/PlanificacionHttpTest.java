@@ -34,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.AfterAll;
@@ -253,6 +254,56 @@ class PlanificacionHttpTest {
     }
 
     @Test
+    void inicioActualizaEntregaVehiculoYNotificaPedidosSoloAlRepartidor() throws Exception {
+        var planificada = JSON.readTree(post(solicitud(MATRICULA, PEDIDO_1, PEDIDO_2), OPERADOR).body());
+        int idEntrega = planificada.path("idEntrega").asInt();
+        int codParada = planificada.path("paradas").get(0).path("codParada").asInt();
+
+        assertThat(patch("/entregas/" + idEntrega + "/inicio", null, OPERADOR).statusCode()).isEqualTo(403);
+        assertThat(patch("/entregas/" + idEntrega + "/inicio", null, "REPARTIDOR").statusCode()).isEqualTo(200);
+
+        assertThat(db.queryForObject("""
+                SELECT estado.nombre FROM historico_estado_entregas h JOIN estado USING (id_estado)
+                WHERE h.id_entrega = ? AND h.fecha_fin IS NULL
+                """, String.class, idEntrega)).isEqualTo("EN_CURSO");
+        assertThat(db.queryForObject("""
+                SELECT estado.nombre FROM vehiculo JOIN estado USING (id_estado) WHERE cod_matricula = ?
+                """, String.class, MATRICULA)).isEqualTo("EN_VIAJE");
+        assertThat(STUB.iniciosPedidos).hasSize(2);
+        assertThat(STUB.iniciosPedidos).allSatisfy(inicio -> assertThat(inicio).contains(":" + idEntrega + ":"));
+        assertThat(STUB.iniciosPedidos).anySatisfy(inicio -> assertThat(inicio)
+                .contains(":" + idEntrega + ":" + codParada + ":parada-" + codParada + "-inicio-ruta"));
+        assertThat(STUB.estadosPedidos).containsEntry(PEDIDO_1, "EN_RUTA").containsEntry(PEDIDO_2, "EN_RUTA");
+    }
+
+    @Test
+    void cierreActualizaEntregaVehiculoYRespetaRolesYMantenimiento() throws Exception {
+        var planificada = JSON.readTree(post(solicitud(MATRICULA, PEDIDO_1), OPERADOR).body());
+        int idEntrega = planificada.path("idEntrega").asInt();
+        assertThat(patch("/entregas/" + idEntrega + "/inicio", null, "REPARTIDOR").statusCode()).isEqualTo(200);
+        db.update("""
+                UPDATE parada SET id_estado = (SELECT id_estado FROM estado WHERE nombre = 'ENTREGADA'
+                AND ambito = 'PARADA') WHERE id_entrega = ?
+                """, idEntrega);
+
+        assertThat(patch("/entregas/" + idEntrega + "/cierre", "{}", "ADMINISTRADOR").statusCode()).isEqualTo(403);
+        var respuesta = patch("/entregas/" + idEntrega + "/cierre",
+                "{\"requiereMantenimiento\":true}", OPERADOR);
+
+        assertThat(respuesta.statusCode()).isEqualTo(200);
+        var finalizada = JSON.readTree(respuesta.body());
+        assertThat(finalizada.path("estado").asText()).isEqualTo("FINALIZADO");
+        assertThat(finalizada.path("fechaFin").isTextual()).isTrue();
+        assertThat(db.queryForObject("""
+                SELECT estado.nombre FROM historico_estado_entregas h JOIN estado USING (id_estado)
+                WHERE h.id_entrega = ? AND h.fecha_fin IS NULL
+                """, String.class, idEntrega)).isEqualTo("FINALIZADO");
+        assertThat(db.queryForObject("""
+                SELECT estado.nombre FROM vehiculo JOIN estado USING (id_estado) WHERE cod_matricula = ?
+                """, String.class, MATRICULA)).isEqualTo("EN_MANTENIMIENTO");
+    }
+
+    @Test
     void protegeElPostYValidaElCuerpoAntesDePersistir() throws Exception {
         String solicitud = solicitud(MATRICULA, PEDIDO_1);
         rechazar(solicitud, null, 401, "NO_AUTENTICADO");
@@ -331,6 +382,18 @@ class PlanificacionHttpTest {
         return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
+    private HttpResponse<String> patch(String ruta, String body, String rol) throws Exception {
+        var request = HttpRequest.newBuilder(url(puerto, ruta)).timeout(Duration.ofSeconds(15))
+                .header("Authorization", "Bearer " + STUB.jwt(rol));
+        if (body == null) {
+            request.method("PATCH", HttpRequest.BodyPublishers.noBody());
+        } else {
+            request.header("Content-Type", "application/json")
+                    .method("PATCH", HttpRequest.BodyPublishers.ofString(body));
+        }
+        return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
     private static void esperarGateway(Process gateway, int puertoGateway, Path log) throws Exception {
         Instant limite = Instant.now().plusSeconds(50);
         while (gateway.isAlive() && Instant.now().isBefore(limite)) {
@@ -395,6 +458,8 @@ class PlanificacionHttpTest {
         final List<String> geocodificadas = new CopyOnWriteArrayList<>();
         final List<Map<String, String>> clima = new CopyOnWriteArrayList<>();
         final List<String> consultasPedidos = new CopyOnWriteArrayList<>();
+        final List<String> iniciosPedidos = new CopyOnWriteArrayList<>();
+        final Map<Integer, String> estadosPedidos = new ConcurrentHashMap<>();
         volatile String autorizacionTecnica;
         volatile String osrm;
         volatile Escenario escenario;
@@ -442,11 +507,25 @@ class PlanificacionHttpTest {
             geocodificadas.clear();
             clima.clear();
             consultasPedidos.clear();
+            iniciosPedidos.clear();
+            estadosPedidos.clear();
             autorizacionTecnica = null;
             osrm = null;
         }
 
         void pedidos(HttpExchange ex) {
+            if ("PATCH".equals(ex.getRequestMethod())) {
+                String[] partes = ex.getRequestURI().getPath().split("/");
+                int nroPedido = Integer.parseInt(partes[2]);
+                JsonNode comando = JSON.readTree(ex.getRequestBody());
+                int idEntrega = comando.path("idEntrega").asInt();
+                int codParada = comando.path("codParada").asInt();
+                String clave = ex.getRequestHeaders().getFirst("X-Idempotency-Key");
+                iniciosPedidos.add(nroPedido + ":" + idEntrega + ":" + codParada + ":" + clave);
+                estadosPedidos.put(nroPedido, "EN_RUTA");
+                responder(ex, 200, "{\"nroPedido\":" + nroPedido + ",\"estado\":\"EN_RUTA\"}");
+                return;
+            }
             String ids = query(ex).get("ids");
             consultasPedidos.add(ids);
             autorizacionTecnica = ex.getRequestHeaders().getFirst("Authorization");

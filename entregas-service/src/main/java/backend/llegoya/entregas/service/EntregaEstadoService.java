@@ -11,6 +11,7 @@ import backend.llegoya.entregas.entity.enums.EstadoParada;
 import backend.llegoya.entregas.entity.enums.EstadoVehiculo;
 import backend.llegoya.entregas.dto.EntregaDetalleDTO;
 import backend.llegoya.entregas.mapper.ConsultaEntregaMapper;
+import backend.llegoya.entregas.pedidos.NotificadorInicioRutaPedidos;
 import backend.llegoya.entregas.repository.EntregaRepository;
 import backend.llegoya.entregas.repository.EstadoRepository;
 import backend.llegoya.entregas.repository.HistoricoEstadoEntregaRepository;
@@ -34,19 +35,22 @@ public class EntregaEstadoService {
     private final ParadaRepository paradaRepository;
     private final VehiculoRepository vehiculoRepository;
     private final ConsultaEntregaMapper consultaEntregaMapper;
+    private final NotificadorInicioRutaPedidos notificadorInicioRutaPedidos;
 
     public EntregaEstadoService(EntregaRepository entregaRepository,
                                 HistoricoEstadoEntregaRepository historicoRepository,
                                 EstadoRepository estadoRepository,
                                 ParadaRepository paradaRepository,
                                 VehiculoRepository vehiculoRepository,
-                                ConsultaEntregaMapper consultaEntregaMapper) {
+                                ConsultaEntregaMapper consultaEntregaMapper,
+                                NotificadorInicioRutaPedidos notificadorInicioRutaPedidos) {
         this.entregaRepository = entregaRepository;
         this.historicoRepository = historicoRepository;
         this.estadoRepository = estadoRepository;
         this.paradaRepository = paradaRepository;
         this.vehiculoRepository = vehiculoRepository;
         this.consultaEntregaMapper = consultaEntregaMapper;
+        this.notificadorInicioRutaPedidos = notificadorInicioRutaPedidos;
     }
 
     public Entrega iniciar(Integer idEntrega) {
@@ -59,11 +63,18 @@ public class EntregaEstadoService {
             throw transicionInvalida("El vehículo asignado no está DISPONIBLE.");
         }
 
+        Estado estadoEnCurso = buscarEstado(EstadoEntrega.EN_CURSO.name(), AMBITO_ENTREGA);
+        Estado estadoEnViaje = buscarEstado(EstadoVehiculo.EN_VIAJE.name(), AMBITO_VEHICULO);
+        var paradas = paradaRepository.findByEntrega_IdEntregaOrderByOrdenAsc(idEntrega);
+        for (var parada : paradas) {
+            notificadorInicioRutaPedidos.iniciarRuta(parada.getNroPedido(), idEntrega, parada.getCodParada());
+        }
+
         LocalDateTime ahora = LocalDateTime.now();
-        cambiarHistorial(entrega, vigente, EstadoEntrega.EN_CURSO, ahora);
+        cambiarHistorial(entrega, vigente, estadoEnCurso, ahora);
         entrega.setFechaInicio(ahora);
         entrega.setFechaFin(null);
-        entrega.getVehiculo().setEstado(buscarEstado(EstadoVehiculo.EN_VIAJE.name(), AMBITO_VEHICULO));
+        entrega.getVehiculo().setEstado(estadoEnViaje);
         vehiculoRepository.save(entrega.getVehiculo());
         entregaRepository.save(entrega);
         return entrega;
@@ -115,10 +126,14 @@ public class EntregaEstadoService {
 
     private void cambiarHistorial(Entrega entrega, HistoricoEstadoEntrega vigente,
                                   EstadoEntrega destino, LocalDateTime ahora) {
+        cambiarHistorial(entrega, vigente, buscarEstado(destino.name(), AMBITO_ENTREGA), ahora);
+    }
+
+    private void cambiarHistorial(Entrega entrega, HistoricoEstadoEntrega vigente,
+                                  Estado estadoDestino, LocalDateTime ahora) {
         vigente.setFechaFin(ahora);
         historicoRepository.save(vigente);
-        HistoricoEstadoEntrega nuevo = new HistoricoEstadoEntrega(entrega,
-                buscarEstado(destino.name(), AMBITO_ENTREGA), ahora, null);
+        HistoricoEstadoEntrega nuevo = new HistoricoEstadoEntrega(entrega, estadoDestino, ahora, null);
         entrega.addHistorico(nuevo);
         historicoRepository.save(nuevo);
     }

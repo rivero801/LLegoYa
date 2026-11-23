@@ -4,6 +4,7 @@ import backend.llegoya.commons.exception.BusinessException;
 import backend.llegoya.commons.exception.ResourceNotFoundException;
 import backend.llegoya.entregas.entity.*;
 import backend.llegoya.entregas.mapper.ConsultaEntregaMapper;
+import backend.llegoya.entregas.pedidos.NotificadorInicioRutaPedidos;
 import backend.llegoya.entregas.repository.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,11 +28,12 @@ class EntregaEstadoServiceTest {
     @Mock EstadoRepository estados;
     @Mock ParadaRepository paradas;
     @Mock VehiculoRepository vehiculos;
+    @Mock NotificadorInicioRutaPedidos notificadorInicioRutaPedidos;
     EntregaEstadoService service;
 
     @BeforeEach void setUp() {
         service = new EntregaEstadoService(entregas, historicos, estados, paradas, vehiculos,
-                new ConsultaEntregaMapper());
+                new ConsultaEntregaMapper(), notificadorInicioRutaPedidos);
     }
 
     @Test void iniciaEntregaPlanificadaYRegistraFechasEstados() {
@@ -43,6 +45,7 @@ class EntregaEstadoServiceTest {
                 .thenReturn(Optional.of(estado("EN_CURSO", "ENTREGA")));
         when(estados.findByNombreAndAmbito("EN_VIAJE", "VEHICULO"))
                 .thenReturn(Optional.of(estado("EN_VIAJE", "VEHICULO")));
+        when(paradas.findByEntrega_IdEntregaOrderByOrdenAsc(1)).thenReturn(List.of(parada(101, 501)));
         when(historicos.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(vehiculos.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(entregas.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -53,6 +56,7 @@ class EntregaEstadoServiceTest {
         assertThat(iniciada.getFechaFin()).isNull();
         assertThat(iniciada.getEstadoActual().getNombre()).isEqualTo("EN_CURSO");
         assertThat(iniciada.getVehiculo().getEstado().getNombre()).isEqualTo("EN_VIAJE");
+        verify(notificadorInicioRutaPedidos).iniciarRuta(101, 1, 501);
     }
 
     @Test void noFinalizaEntregaConParadasPendientes() {
@@ -67,6 +71,29 @@ class EntregaEstadoServiceTest {
         assertThat(entrega.getFechaFin()).isNull();
         assertThat(entrega.getEstadoActual().getNombre()).isEqualTo("EN_CURSO");
         assertThat(entrega.getVehiculo().getEstado().getNombre()).isEqualTo("EN_VIAJE");
+        verify(entregas, never()).save(any());
+        verify(historicos, never()).save(any());
+        verifyNoInteractions(vehiculos);
+    }
+
+    @Test void noIniciaLaEntregaSiPedidosServiceRechazaUnPedido() {
+        Entrega entrega = entrega("PLANIFICADO", "DISPONIBLE");
+        when(entregas.findById(1)).thenReturn(Optional.of(entrega));
+        when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1))
+                .thenReturn(Optional.of(entrega.getHistoricos().getFirst()));
+        when(estados.findByNombreAndAmbito("EN_CURSO", "ENTREGA"))
+                .thenReturn(Optional.of(estado("EN_CURSO", "ENTREGA")));
+        when(estados.findByNombreAndAmbito("EN_VIAJE", "VEHICULO"))
+                .thenReturn(Optional.of(estado("EN_VIAJE", "VEHICULO")));
+        when(paradas.findByEntrega_IdEntregaOrderByOrdenAsc(1)).thenReturn(List.of(parada(101, 501)));
+        doThrow(new BusinessException(HttpStatus.CONFLICT, "TRANSICION_ESTADO_INVALIDA", "Rechazado"))
+                .when(notificadorInicioRutaPedidos).iniciarRuta(101, 1, 501);
+
+        assertThatThrownBy(() -> service.iniciar(1)).isInstanceOf(BusinessException.class);
+
+        assertThat(entrega.getEstadoActual().getNombre()).isEqualTo("PLANIFICADO");
+        assertThat(entrega.getFechaInicio()).isNull();
+        assertThat(entrega.getVehiculo().getEstado().getNombre()).isEqualTo("DISPONIBLE");
         verify(entregas, never()).save(any());
         verify(historicos, never()).save(any());
         verifyNoInteractions(vehiculos);
@@ -201,6 +228,13 @@ class EntregaEstadoServiceTest {
     private static Parada parada(String nombreEstado) {
         Parada parada = new Parada();
         parada.setEstado(estado(nombreEstado, "PARADA"));
+        return parada;
+    }
+
+    private static Parada parada(Integer nroPedido, Integer codParada) {
+        Parada parada = parada("PENDIENTE");
+        parada.setNroPedido(nroPedido);
+        parada.setCodParada(codParada);
         return parada;
     }
 }
