@@ -1,6 +1,7 @@
 package backend.llegoya.entregas.repository;
 
 import backend.llegoya.entregas.entity.Deposito;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -9,6 +10,10 @@ import java.util.Optional;
 
 @Repository
 public interface DepositoRepository extends JpaRepository<Deposito, Integer> {
+
+    @Override
+    @EntityGraph(attributePaths = "direccion")
+    Optional<Deposito> findById(Integer idDeposito);
 
     /**
      * Consulta todos los depósitos que se encuentran activos.

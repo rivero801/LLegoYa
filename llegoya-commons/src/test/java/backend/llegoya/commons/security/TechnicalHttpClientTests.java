@@ -145,6 +145,16 @@ class TechnicalHttpClientTests {
         assertThat(calls).isEmpty();
     }
 
+    @Test
+    void rejectsInvalidExplicitPorts() {
+        assertThatThrownBy(() -> new TechnicalHttpClient("test-client", "test-secret",
+                URI.create("http://127.0.0.1:0/token"), URI.create(origin(local))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new TechnicalHttpClient("test-client", "test-secret",
+                URI.create(origin(local) + "/token"), URI.create("http://127.0.0.1:65536")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     private org.springframework.web.client.RestClient client(String tokenPath) {
         return new TechnicalHttpClient("test-client", "test-secret",
                 URI.create(origin(local) + tokenPath), URI.create(origin(local))).restClient();
