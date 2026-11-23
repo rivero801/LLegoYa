@@ -40,7 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(classes = GlobalExceptionHandlerHttpTest.Application.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "server.address=127.0.0.1")
+        properties = {"server.address=127.0.0.1", "debug=false"})
 @ExtendWith(OutputCaptureExtension.class)
 class GlobalExceptionHandlerHttpTest {
 

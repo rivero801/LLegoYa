@@ -8,6 +8,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.AfterAll;
@@ -15,6 +18,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.reactor.netty.NettyWebServer;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import reactor.core.publisher.Mono;
+
+import static org.mockito.Mockito.when;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.web.server.reactive.context.ReactiveWebServerApplicationContext;
@@ -30,6 +39,9 @@ import backend.llegoya.commons.util.HeaderConstants;
 class ApiGatewayApplicationTests {
 
     private static Socket unavailableDestination;
+
+    @MockitoBean
+    private ReactiveJwtDecoder decoder;
 
     @LocalServerPort
     private int port;
@@ -70,7 +82,14 @@ class ApiGatewayApplicationTests {
 
     @Test
     void returnsServerErrorWhenConfiguredDestinationRefusesConnection() throws Exception {
+        Instant now = Instant.now();
+        var jwt = Jwt.withTokenValue("routing-test").subject("operator").header("alg", "RS256")
+                .issuedAt(now).expiresAt(now.plusSeconds(300))
+                .audience(List.of("llegoya-api")).claim("azp", "llegoya-web")
+                .claim("realm_access", Map.of("roles", List.of("OPERADOR_LOGISTICO"))).build();
+        when(decoder.decode("routing-test")).thenReturn(Mono.just(jwt));
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/pedidos"))
+                .header("Authorization", "Bearer routing-test")
                 .timeout(Duration.ofSeconds(12))
                 .build();
 

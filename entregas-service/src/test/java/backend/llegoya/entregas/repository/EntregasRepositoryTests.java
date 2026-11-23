@@ -1,0 +1,237 @@
+package backend.llegoya.entregas.repository;
+
+import backend.llegoya.entregas.entity.*;
+import backend.llegoya.entregas.entity.enums.EstadoEntrega;
+import backend.llegoya.entregas.entity.enums.EstadoParada;
+import backend.llegoya.entregas.entity.enums.EstadoVehiculo;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Transactional
+@EnabledIf("isPostgresRunning")
+class EntregasRepositoryTests {
+
+    static boolean isPostgresRunning() {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress("127.0.0.1", 5432), 500);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @Autowired
+    private DireccionRepository direccionRepository;
+
+    @Autowired
+    private EstadoRepository estadoRepository;
+
+    @Autowired
+    private DepositoRepository depositoRepository;
+
+    @Autowired
+    private VehiculoRepository vehiculoRepository;
+
+    @Autowired
+    private EntregaRepository entregaRepository;
+
+    @Autowired
+    private ParadaRepository paradaRepository;
+
+    @Autowired
+    private HistoricoEstadoEntregaRepository historicoEstadoEntregaRepository;
+
+    private Estado estadoVehiculoDisponible;
+    private Estado estadoVehiculoEnViaje;
+    private Estado estadoEntregaPlanificado;
+    private Estado estadoEntregaEnCurso;
+    private Estado estadoEntregaFinalizado;
+    private Estado estadoParadaPendiente;
+    private Estado estadoParadaEntregada;
+    private Estado estadoParadaFallida;
+
+    private Deposito depositoCentral;
+    private Deposito depositoInactivo;
+    private Direccion direccionDeposito;
+    private Integer idDireccionDestino;
+
+    @BeforeEach
+    void setUp() {
+        // Inicializar o recuperar estados de prueba
+        estadoVehiculoDisponible = estadoRepository.findByNombreAndAmbito(EstadoVehiculo.DISPONIBLE.name(), "VEHICULO")
+                .orElseGet(() -> estadoRepository.save(new Estado(null, EstadoVehiculo.DISPONIBLE.name(), "VEHICULO")));
+        estadoVehiculoEnViaje = estadoRepository.findByNombreAndAmbito(EstadoVehiculo.EN_VIAJE.name(), "VEHICULO")
+                .orElseGet(() -> estadoRepository.save(new Estado(null, EstadoVehiculo.EN_VIAJE.name(), "VEHICULO")));
+
+        estadoEntregaPlanificado = estadoRepository.findByNombreAndAmbito(EstadoEntrega.PLANIFICADO.name(), "ENTREGA")
+                .orElseGet(() -> estadoRepository.save(new Estado(null, EstadoEntrega.PLANIFICADO.name(), "ENTREGA")));
+        estadoEntregaEnCurso = estadoRepository.findByNombreAndAmbito(EstadoEntrega.EN_CURSO.name(), "ENTREGA")
+                .orElseGet(() -> estadoRepository.save(new Estado(null, EstadoEntrega.EN_CURSO.name(), "ENTREGA")));
+        estadoEntregaFinalizado = estadoRepository.findByNombreAndAmbito(EstadoEntrega.FINALIZADO.name(), "ENTREGA")
+                .orElseGet(() -> estadoRepository.save(new Estado(null, EstadoEntrega.FINALIZADO.name(), "ENTREGA")));
+
+        estadoParadaPendiente = estadoRepository.findByNombreAndAmbito(EstadoParada.PENDIENTE.name(), "PARADA")
+                .orElseGet(() -> estadoRepository.save(new Estado(null, EstadoParada.PENDIENTE.name(), "PARADA")));
+        estadoParadaEntregada = estadoRepository.findByNombreAndAmbito(EstadoParada.ENTREGADA.name(), "PARADA")
+                .orElseGet(() -> estadoRepository.save(new Estado(null, EstadoParada.ENTREGADA.name(), "PARADA")));
+        estadoParadaFallida = estadoRepository.findByNombreAndAmbito(EstadoParada.FALLIDA.name(), "PARADA")
+                .orElseGet(() -> estadoRepository.save(new Estado(null, EstadoParada.FALLIDA.name(), "PARADA")));
+
+        // Inicializar direcciones y depósitos
+        direccionDeposito = direccionRepository.save(new Direccion(
+                "Av. Colón", 1250, null, null, "Alberdi", "Córdoba", "Córdoba", "X5000", -31.4125, -64.1982
+        ));
+
+        Direccion direccionDestino = direccionRepository.save(new Direccion(
+                "Bv. San Juan", 650, "3", "B", "Nueva Córdoba", "Córdoba", "Córdoba", "X5000", -31.4201, -64.1888
+        ));
+        idDireccionDestino = direccionDestino.getIdDireccion();
+
+        depositoCentral = depositoRepository.save(new Deposito("Depósito Central Córdoba", true, direccionDeposito));
+        depositoInactivo = depositoRepository.save(new Deposito("Depósito Secundario", false, direccionDeposito));
+    }
+
+    @Test
+    @DisplayName("Consulta de depósitos activos (activo = true)")
+    void testConsultarDepositosActivos() {
+        List<Deposito> activos = depositoRepository.findByActivoTrue();
+        assertFalse(activos.isEmpty());
+        assertTrue(activos.stream().anyMatch(d -> d.getNombre().equals("Depósito Central Córdoba") && d.getActivo()));
+
+        assertTrue(depositoRepository.existsByIdDepositoAndActivoTrue(depositoCentral.getIdDeposito()));
+        assertFalse(depositoRepository.existsByIdDepositoAndActivoTrue(depositoInactivo.getIdDeposito()));
+    }
+
+    @Test
+    @DisplayName("Vehículos filtrados por estado y/o depósito")
+    void testVehiculosFiltradosPorEstadoYDeposito() {
+        Vehiculo v1 = vehiculoRepository.save(new Vehiculo("AA111BB", depositoCentral, estadoVehiculoDisponible, 1500.0, 10.0));
+        Vehiculo v2 = vehiculoRepository.save(new Vehiculo("AA222BB", depositoCentral, estadoVehiculoEnViaje, 2000.0, 15.0));
+
+        List<Vehiculo> disponibles = vehiculoRepository.findByEstado_Nombre("DISPONIBLE");
+        assertFalse(disponibles.isEmpty());
+        assertTrue(disponibles.stream().anyMatch(v -> v.getCodMatricula().equals("AA111BB")));
+
+        List<Vehiculo> enCentral = vehiculoRepository.findByDeposito_IdDeposito(depositoCentral.getIdDeposito());
+        assertTrue(enCentral.size() >= 2);
+
+        List<Vehiculo> disponiblesEnCentral = vehiculoRepository.findByEstado_NombreAndDeposito_IdDeposito("DISPONIBLE", depositoCentral.getIdDeposito());
+        assertFalse(disponiblesEnCentral.isEmpty());
+        assertTrue(disponiblesEnCentral.stream().anyMatch(v -> v.getCodMatricula().equals("AA111BB")));
+
+        List<Vehiculo> opcionalEstadoSolo = vehiculoRepository.findByEstadoAndDepositoOpcionales("DISPONIBLE", null);
+        assertFalse(opcionalEstadoSolo.isEmpty());
+
+        List<Vehiculo> opcionalAmbos = vehiculoRepository.findByEstadoAndDepositoOpcionales("EN_VIAJE", depositoCentral.getIdDeposito());
+        assertFalse(opcionalAmbos.isEmpty());
+        assertTrue(opcionalAmbos.stream().anyMatch(v -> v.getCodMatricula().equals("AA222BB")));
+
+        List<Vehiculo> opcionalDepositoSolo = vehiculoRepository.findByEstadoAndDepositoOpcionales(null,
+                depositoCentral.getIdDeposito());
+        assertTrue(opcionalDepositoSolo.stream().anyMatch(v -> v.getCodMatricula().equals("AA111BB")));
+
+        List<Vehiculo> sinFiltros = vehiculoRepository.findByEstadoAndDepositoOpcionales(null, null);
+        assertTrue(sinFiltros.stream().anyMatch(v -> v.getCodMatricula().equals("AA111BB")));
+    }
+
+    @Test
+    @DisplayName("Entregas filtradas por estado y paradas ordenadas por orden ascendente")
+    void testEntregasYParadasOrdenadas() {
+        Vehiculo vehiculo = vehiculoRepository.save(new Vehiculo("AE123BC", depositoCentral, estadoVehiculoDisponible, 1200.0, 8.0));
+
+        Entrega entrega = entregaRepository.save(new Entrega(vehiculo, null, null));
+
+        // Registrar histórico vigente PLANIFICADO
+        HistoricoEstadoEntrega h1 = new HistoricoEstadoEntrega(entrega, estadoEntregaPlanificado, LocalDateTime.now(), null);
+        historicoEstadoEntregaRepository.save(h1);
+
+        // Crear paradas en desorden intencional (orden 3, luego 1, luego 2)
+        Parada p3 = new Parada(entrega, 103, idDireccionDestino, estadoParadaPendiente, 3);
+        Parada p1 = new Parada(entrega, 101, idDireccionDestino, estadoParadaPendiente, 1);
+        Parada p2 = new Parada(entrega, 102, idDireccionDestino, estadoParadaPendiente, 2);
+
+        paradaRepository.save(p3);
+        paradaRepository.save(p1);
+        paradaRepository.save(p2);
+
+        // 1. Filtrar entregas por estado vigente actual
+        List<Entrega> planificadas = entregaRepository.findByEstadoActual("PLANIFICADO");
+        assertFalse(planificadas.isEmpty());
+        assertTrue(planificadas.stream().anyMatch(e -> e.getIdEntrega().equals(entrega.getIdEntrega())));
+
+        // 2. Consultar paradas ordenadas por orden ascendente
+        List<Parada> paradasOrdenadas = paradaRepository.findByEntrega_IdEntregaOrderByOrdenAsc(entrega.getIdEntrega());
+        assertEquals(3, paradasOrdenadas.size());
+        assertEquals(1, paradasOrdenadas.get(0).getOrden());
+        assertEquals(101, paradasOrdenadas.get(0).getNroPedido());
+        assertEquals(2, paradasOrdenadas.get(1).getOrden());
+        assertEquals(102, paradasOrdenadas.get(1).getNroPedido());
+        assertEquals(3, paradasOrdenadas.get(2).getOrden());
+        assertEquals(103, paradasOrdenadas.get(2).getNroPedido());
+    }
+
+    @Test
+    @DisplayName("Consulta anti doble-asignación (RN07) y conservación histórica 1:N de Parada")
+    void testConsultaAntiDobleAsignacionYRelacionHistorica() {
+        Vehiculo vehiculo = vehiculoRepository.save(new Vehiculo("AF999ZZ", depositoCentral, estadoVehiculoDisponible, 1000.0, 6.0));
+
+        // 1. Crear Entrega 1 en PLANIFICADO con Parada para el pedido 500
+        Entrega entrega1 = entregaRepository.save(new Entrega(vehiculo, LocalDateTime.now(), null));
+        HistoricoEstadoEntrega h1 = historicoEstadoEntregaRepository.save(
+                new HistoricoEstadoEntrega(entrega1, estadoEntregaPlanificado, LocalDateTime.now(), null)
+        );
+        Parada paradaIntento1 = paradaRepository.save(
+                new Parada(entrega1, 500, idDireccionDestino, estadoParadaPendiente, 1)
+        );
+
+        // RN07: Debe detectar que pedido 500 ya está comprometido en entrega activa
+        assertTrue(paradaRepository.existsByNroPedidoInEntregaActiva(500));
+        assertEquals(1, paradaRepository.findParadasActivasByNroPedido(500).size());
+
+        // Para un pedido no asignado debe dar false
+        assertFalse(paradaRepository.existsByNroPedidoInEntregaActiva(999999));
+
+        // 2. Finalizar Entrega 1 (simular intento fallido y cierre de entrega)
+        h1.setFechaFin(LocalDateTime.now());
+        historicoEstadoEntregaRepository.save(h1);
+        historicoEstadoEntregaRepository.save(
+                new HistoricoEstadoEntrega(entrega1, estadoEntregaFinalizado, LocalDateTime.now(), null)
+        );
+        paradaIntento1.setEstado(estadoParadaFallida);
+        paradaRepository.save(paradaIntento1);
+
+        // Ahora la entrega 1 ya no está activa, por lo que el pedido 500 queda liberado
+        assertFalse(paradaRepository.existsByNroPedidoInEntregaActiva(500));
+
+        // 3. Crear Entrega 2 y replanificar pedido 500 (segundo intento)
+        Entrega entrega2 = entregaRepository.save(new Entrega(vehiculo, LocalDateTime.now(), null));
+        historicoEstadoEntregaRepository.save(
+                new HistoricoEstadoEntrega(entrega2, estadoEntregaEnCurso, LocalDateTime.now(), null)
+        );
+        Parada paradaIntento2 = paradaRepository.save(
+                new Parada(entrega2, 500, idDireccionDestino, estadoParadaPendiente, 1)
+        );
+
+        // Ahora el pedido 500 vuelve a estar comprometido en una entrega activa (EN_CURSO)
+        assertTrue(paradaRepository.existsByNroPedidoInEntregaActiva(500));
+
+        // Verificar que ambas paradas históricas existen (Relación Pedido 1:N Parada histórica sin restricción UNIQUE)
+        List<Parada> historialPedido500 = paradaRepository.findByNroPedido(500);
+        assertEquals(2, historialPedido500.size());
+        assertTrue(historialPedido500.stream().anyMatch(p -> p.getEstado().getNombre().equals("FALLIDA")));
+        assertTrue(historialPedido500.stream().anyMatch(p -> p.getEstado().getNombre().equals("PENDIENTE")));
+    }
+}

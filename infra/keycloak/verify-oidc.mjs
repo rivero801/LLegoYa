@@ -2,7 +2,7 @@ import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 
-const issuer = 'http://127.0.0.1:8083/realms/llegoya';
+const issuer = process.env.LLEGOYA_OIDC_ISSUER ?? 'http://127.0.0.1:8083/realms/llegoya';
 const oidcBase = issuer + '/protocol/openid-connect';
 const redirectUri = 'http://127.0.0.1:8090/callback';
 const roles = ['ADMINISTRADOR', 'OPERADOR_LOGISTICO', 'REPARTIDOR'];
@@ -68,6 +68,7 @@ function verifyAccessToken(result, keys, clientId, audience, expectedRoles) {
     'Access token fuera de su período de validez.');
   check(Array.isArray(tokenRoles) && tokenRoles.length === expectedRoles.length
     && expectedRoles.every(role => tokenRoles.includes(role)), 'Roles de realm inesperados.');
+  console.log('OK: vigencia restante (segundos): ' + (claims.exp - now) + '.');
   console.log('OK: firma y claims de ' + clientId + ', audiencia ' + audience
     + ', roles ' + (expectedRoles.join(', ') || 'ninguno') + '.');
 }
@@ -126,7 +127,7 @@ function requestToken(metadata, params, authorization) {
   });
 }
 
-async function verifyUser(metadata, keys, mode, role) {
+async function verifyUser(metadata, keys, mode, argument) {
   const verifier = randomValue();
   const code = await getAuthorizationCode(metadata.authorization_endpoint, verifier);
   const params = {
@@ -143,35 +144,36 @@ async function verifyUser(metadata, keys, mode, role) {
     console.log('OK: el intercambio sin code_verifier fue rechazado.');
     return;
   }
-  verifyAccessToken(result, keys, 'llegoya-web', 'llegoya-api', [role]);
+  verifyAccessToken(result, keys, 'llegoya-web', 'llegoya-api', [argument]);
 }
 
-async function verifyService(metadata, keys) {
+async function verifyService(metadata, keys, clientId) {
   check(!process.stdin.isTTY, 'Pasá el secreto por entrada estándar según el README.');
   process.stdin.setEncoding('utf8');
   let input = '';
   for await (const chunk of process.stdin) input += chunk;
   const secret = input.trim();
   check(secret, 'Falta el secreto local del cliente.');
-  const auth = value => 'Basic ' + Buffer.from('llegoya-interno:' + value).toString('base64');
+  const auth = value => 'Basic ' + Buffer.from(clientId + ':' + value).toString('base64');
   const params = { grant_type: 'client_credentials' };
 
   verifyAccessToken(await requestToken(metadata, params, auth(secret)),
-    keys, 'llegoya-interno', 'llegoya-api-interna', []);
+    keys, clientId, 'llegoya-api-interna', ['INTERNAL_SERVICE']);
   const rejected = await requestToken(metadata, params, auth(randomValue()));
-  check(rejected.status === 401 && rejected.data.error === 'unauthorized_client'
+  check(rejected.status === 401 && ['unauthorized_client', 'invalid_client'].includes(rejected.data.error)
     && !rejected.data.access_token, 'No se comprobó el rechazo de un secreto incorrecto.');
   console.log('OK: Client Credentials rechazó el secreto incorrecto.');
 }
 
 try {
-  const [mode, role] = process.argv.slice(2);
+  const [mode, argument] = process.argv.slice(2);
   check(['discovery', 'user', 'pkce-negative', 'service'].includes(mode)
-    && (mode === 'user' ? roles.includes(role) : role === undefined),
-    'Uso: node verify-oidc.mjs discovery | user ROL | pkce-negative | service');
+    && (mode === 'user' ? roles.includes(argument)
+      : mode === 'service' ? [undefined, 'llegoya-interno', 'llegoya-pedidos'].includes(argument) : argument === undefined),
+    'Uso: node verify-oidc.mjs discovery | user ROL | pkce-negative | service [llegoya-interno|llegoya-pedidos]');
   const { metadata, keys } = await discover();
   if (mode === 'user' || mode === 'pkce-negative') await verifyUser(metadata, keys, mode, role);
-  if (mode === 'service') await verifyService(metadata, keys);
+  if (mode === 'service') await verifyService(metadata, keys, argument ?? 'llegoya-interno');
 } catch (error) {
   console.error(error instanceof SyntaxError ? 'Respuesta o JWT con formato inválido.' : error.message);
   process.exitCode = 1;

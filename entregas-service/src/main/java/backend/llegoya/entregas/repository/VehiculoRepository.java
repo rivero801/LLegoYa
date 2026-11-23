@@ -1,0 +1,29 @@
+package backend.llegoya.entregas.repository;
+
+import backend.llegoya.entregas.entity.Vehiculo;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+
+@Repository
+public interface VehiculoRepository extends JpaRepository<Vehiculo, String> {
+    boolean existsByDeposito_IdDeposito(Integer idDeposito);
+
+    boolean existsByCodMatriculaIgnoreCase(String codMatricula);
+
+    boolean existsByCodMatriculaIgnoreCaseAndCodMatriculaNot(String codMatricula, String distinta);
+
+    List<Vehiculo> findByEstado_Nombre(String nombreEstado);
+
+    List<Vehiculo> findByDeposito_IdDeposito(Integer idDeposito);
+
+    List<Vehiculo> findByEstado_NombreAndDeposito_IdDeposito(String nombreEstado, Integer idDeposito);
+
+    @Query("select v from Vehiculo v where (:nombreEstado is null or v.estado.nombre = :nombreEstado) "
+            + "and (:idDeposito is null or v.deposito.idDeposito = :idDeposito)")
+    List<Vehiculo> findByEstadoAndDepositoOpcionales(@Param("nombreEstado") String nombreEstado,
+                                                     @Param("idDeposito") Integer idDeposito);
+}
