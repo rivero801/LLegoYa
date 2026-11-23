@@ -7,6 +7,7 @@ import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.IntStream;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
@@ -14,7 +15,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 /**
- * Cliente de la API de pronóstico de Open-Meteo.
+ * Cliente de la API de pronóstico de Open‑Meteo.
  *
  * <p>Consulta la precipitación, las ráfagas, la visibilidad y el código WMO por hora. La
  * respuesta se valida de forma estricta: cualquier dato faltante o fuera de rango se informa
@@ -29,6 +30,11 @@ public class OpenMeteoClient implements ConsultorClima {
             "Open-Meteo devolvió valores de clima inválidos.";
     private static final int MAX_HORAS = 384;
     private static final long SEGUNDOS_POR_HORA = 3600;
+    // Conjunto de códigos WMO reconocidos por Open‑Meteo (documentados en su API)
+    private static final Set<Integer> CODIGOS_WMO_VALIDOS = Set.of(
+            0, 1, 2, 3, 45, 48, 51, 53, 55, 56, 57,
+            61, 63, 65, 66, 67, 71, 73, 75, 77,
+            80, 81, 82, 85, 86, 95, 96, 99);
 
     private final RestClient restClient;
 
@@ -81,21 +87,32 @@ public class OpenMeteoClient implements ConsultorClima {
 
     private PronosticoClima convertir(OpenMeteoResponse respuesta, int horasEsperadas) {
         if (respuesta == null || respuesta.hourly() == null) {
-            throw respuestaIncompleta();
+            // Missing response body or hourly section → invalid values
+            throw valoresInvalidos();
         }
         Horario horario = respuesta.hourly();
         if (horario.time() == null || horario.precipitation() == null
                 || horario.windGusts10m() == null || horario.visibility() == null
                 || horario.weatherCode() == null) {
-            throw respuestaIncompleta();
+            // Missing any hourly array → invalid values
+            throw valoresInvalidos();
         }
         int cantidad = horario.time().size();
-        if (cantidad != horasEsperadas || cantidad == 0
-                || horario.precipitation().size() != cantidad
+        // Validaciones de datos estructurales
+        if (cantidad == 0) {
+            // No hay datos horarios – consideramos valores inválidos
+            throw valoresInvalidos();
+        }
+        if (cantidad != horasEsperadas) {
+            // La cantidad de horas esperada no coincide con la recibida
+            throw valoresInvalidos();
+        }
+        if (horario.precipitation().size() != cantidad
                 || horario.windGusts10m().size() != cantidad
                 || horario.visibility().size() != cantidad
                 || horario.weatherCode().size() != cantidad) {
-            throw respuestaIncompleta();
+            // Algún arreglo tiene tamaño distinto al de "time"
+            throw valoresInvalidos();
         }
         try {
             List<HoraClima> horas = IntStream.range(0, cantidad)
@@ -106,6 +123,13 @@ public class OpenMeteoClient implements ConsultorClima {
                             valor(horario.visibility().get(indice)),
                             codigo(horario.weatherCode().get(indice))))
                     .toList();
+            // Verificar que los intervalos horarios sean consecutivos (sin huecos)
+            for (int i = 1; i < horas.size(); i++) {
+                if (!horas.get(i).hora().equals(horas.get(i - 1).hora().plusSeconds(SEGUNDOS_POR_HORA))) {
+                    // Non-consecutive hours indicate malformed data → invalid values
+                    throw valoresInvalidos();
+                }
+            }
             return new PronosticoClima(horas);
         } catch (DateTimeException | IllegalArgumentException exception) {
             throw valoresInvalidos();
@@ -127,7 +151,7 @@ public class OpenMeteoClient implements ConsultorClima {
     }
 
     private int codigo(Integer codigo) {
-        if (codigo == null || codigo < 0 || codigo > 99) {
+        if (codigo == null || !CODIGOS_WMO_VALIDOS.contains(codigo)) {
             throw valoresInvalidos();
         }
         return codigo;
@@ -153,8 +177,7 @@ public class OpenMeteoClient implements ConsultorClima {
         return new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE, cause);
     }
 
-    private record OpenMeteoResponse(Horario hourly) {
-    }
+    private record OpenMeteoResponse(Horario hourly) {}
 
     private record Horario(
             List<Long> time,
@@ -162,6 +185,5 @@ public class OpenMeteoClient implements ConsultorClima {
             @JsonProperty("wind_gusts_10m") List<Double> windGusts10m,
             List<Double> visibility,
             @JsonProperty("weather_code") List<Integer> weatherCode
-    ) {
-    }
+    ) {}
 }
