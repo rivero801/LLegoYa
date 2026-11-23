@@ -21,11 +21,13 @@ class NominatimConfiguration {
                 .build();
         var requestFactory = new JdkClientHttpRequestFactory(transport);
         requestFactory.setReadTimeout(properties.readTimeout());
-        return RestClient.builder()
-                .baseUrl(properties.baseUrl())
+        var builder = RestClient.builder()
                 .defaultHeader(HttpHeaders.USER_AGENT, properties.userAgent())
                 .defaultHeader(HttpHeaders.ACCEPT_LANGUAGE, properties.acceptLanguage())
-                .requestFactory(requestFactory)
-                .build();
+                .requestFactory(requestFactory);
+        if (properties.enabled()) {
+            builder.baseUrl(properties.baseUrl());
+        }
+        return builder.build();
     }
 }
