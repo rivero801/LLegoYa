@@ -7,7 +7,10 @@ import backend.llegoya.entregas.entity.Entrega;
 import backend.llegoya.entregas.entity.Estado;
 import backend.llegoya.entregas.entity.HistoricoEstadoEntrega;
 import backend.llegoya.entregas.entity.enums.EstadoEntrega;
+import backend.llegoya.entregas.entity.enums.EstadoParada;
 import backend.llegoya.entregas.entity.enums.EstadoVehiculo;
+import backend.llegoya.entregas.dto.EntregaDetalleDTO;
+import backend.llegoya.entregas.mapper.ConsultaEntregaMapper;
 import backend.llegoya.entregas.repository.EntregaRepository;
 import backend.llegoya.entregas.repository.EstadoRepository;
 import backend.llegoya.entregas.repository.HistoricoEstadoEntregaRepository;
@@ -30,17 +33,20 @@ public class EntregaEstadoService {
     private final EstadoRepository estadoRepository;
     private final ParadaRepository paradaRepository;
     private final VehiculoRepository vehiculoRepository;
+    private final ConsultaEntregaMapper consultaEntregaMapper;
 
     public EntregaEstadoService(EntregaRepository entregaRepository,
                                 HistoricoEstadoEntregaRepository historicoRepository,
                                 EstadoRepository estadoRepository,
                                 ParadaRepository paradaRepository,
-                                VehiculoRepository vehiculoRepository) {
+                                VehiculoRepository vehiculoRepository,
+                                ConsultaEntregaMapper consultaEntregaMapper) {
         this.entregaRepository = entregaRepository;
         this.historicoRepository = historicoRepository;
         this.estadoRepository = estadoRepository;
         this.paradaRepository = paradaRepository;
         this.vehiculoRepository = vehiculoRepository;
+        this.consultaEntregaMapper = consultaEntregaMapper;
     }
 
     public Entrega iniciar(Integer idEntrega) {
@@ -64,19 +70,44 @@ public class EntregaEstadoService {
     }
 
     public Entrega finalizar(Integer idEntrega) {
+        return finalizar(idEntrega, false);
+    }
+
+    public EntregaDetalleDTO cerrar(Integer idEntrega, Boolean requiereMantenimiento) {
+        Entrega finalizada = finalizar(idEntrega, Boolean.TRUE.equals(requiereMantenimiento));
+        return consultaEntregaMapper.toDetalle(finalizada);
+    }
+
+    private Entrega finalizar(Integer idEntrega, boolean requiereMantenimiento) {
         Entrega entrega = buscar(idEntrega);
         HistoricoEstadoEntrega vigente = buscarEstadoVigente(idEntrega);
         if (!EstadoEntrega.EN_CURSO.name().equals(vigente.getEstado().getNombre())) {
             throw transicionInvalida("Solo se puede finalizar una entrega en estado EN_CURSO.");
         }
-        if (paradaRepository.countByEntregaIdAndEstadoNombre(idEntrega, "PENDIENTE") > 0) {
-            throw transicionInvalida("No se puede finalizar la entrega porque tiene paradas pendientes.");
+        if (!EstadoVehiculo.EN_VIAJE.name().equals(entrega.getVehiculo().getEstado().getNombre())) {
+            throw transicionInvalida("Solo se puede finalizar la entrega si el vehículo está EN_VIAJE.");
+        }
+        var paradas = paradaRepository.findByEntrega_IdEntregaOrderByOrdenAsc(idEntrega);
+        if (paradas.isEmpty()) {
+            throw transicionInvalida("No se puede finalizar la entrega porque no tiene paradas asociadas.");
+        }
+        boolean hayParadasSinResolver = paradas.stream().anyMatch(parada -> {
+            try {
+                return !EstadoParada.valueOf(parada.getEstado().getNombre()).esFinal();
+            } catch (IllegalArgumentException | NullPointerException exception) {
+                return true;
+            }
+        });
+        if (hayParadasSinResolver) {
+            throw transicionInvalida("No se puede finalizar la entrega porque tiene paradas pendientes o sin resolver.");
         }
 
         LocalDateTime ahora = LocalDateTime.now();
         cambiarHistorial(entrega, vigente, EstadoEntrega.FINALIZADO, ahora);
         entrega.setFechaFin(ahora);
-        entrega.getVehiculo().setEstado(buscarEstado(EstadoVehiculo.DISPONIBLE.name(), AMBITO_VEHICULO));
+        String estadoVehiculo = requiereMantenimiento
+                ? EstadoVehiculo.EN_MANTENIMIENTO.name() : EstadoVehiculo.DISPONIBLE.name();
+        entrega.getVehiculo().setEstado(buscarEstado(estadoVehiculo, AMBITO_VEHICULO));
         vehiculoRepository.save(entrega.getVehiculo());
         entregaRepository.save(entrega);
         return entrega;
