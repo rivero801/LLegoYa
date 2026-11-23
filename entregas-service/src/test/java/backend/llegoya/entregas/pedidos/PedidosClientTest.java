@@ -144,8 +144,8 @@ class PedidosClientTest {
     }
 
     @Test
-    @DisplayName("Mapea 400 de pedidos-service a BadRequestException")
-    void mapea400ABadRequest() {
+    @DisplayName("Mapea 400 de pedidos-service a indisponibilidad por incumplimiento de contrato")
+    void mapea400AServiceUnavailable() {
         server.expect(requestTo(containsString("/pedidos")))
                 .andExpect(method(HttpMethod.GET))
                 .andRespond(withBadRequest()
@@ -159,11 +159,11 @@ class PedidosClientTest {
                                 """));
 
         assertThatThrownBy(() -> client.consultarPorLote(List.of(101)))
-                .isInstanceOf(BadRequestException.class)
+                .isInstanceOf(ExternalServiceUnavailableException.class)
                 .satisfies(error -> {
                     var b = (BusinessException) error;
-                    assertThat(b.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
-                    assertThat(b.getCode()).isEqualTo(ErrorCodes.REQUEST_PLANIFICACION_INVALIDO);
+                    assertThat(b.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                    assertThat(b.getCode()).isEqualTo(ErrorCodes.SERVICIO_REMOTO_NO_DISPONIBLE);
                 });
         server.verify();
     }
@@ -221,13 +221,46 @@ class PedidosClientTest {
                         """, MediaType.APPLICATION_JSON));
 
         assertThatThrownBy(() -> client.consultarPorLote(List.of(101, 102)))
-                .isInstanceOf(ResourceNotFoundException.class)
-                .hasMessageContaining("102")
+                .isInstanceOf(ExternalServiceUnavailableException.class)
                 .satisfies(error -> {
                     var b = (BusinessException) error;
-                    assertThat(b.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
-                    assertThat(b.getCode()).isEqualTo(ErrorCodes.RECURSO_NO_ENCONTRADO);
+                    assertThat(b.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                    assertThat(b.getCode()).isEqualTo(ErrorCodes.SERVICIO_REMOTO_NO_DISPONIBLE);
                 });
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Rechaza IDs sobrantes, nulos, duplicados o fraccionarios del proveedor")
+    void rechazaLotesIncompatibles() {
+        assertRespuestaIncompatible("[{\"nroPedido\":101,\"idDeposito\":4,\"estado\":\"PENDIENTE\",\"peso\":1,\"volumen\":1},"
+                + "{\"nroPedido\":102,\"idDeposito\":4,\"estado\":\"PENDIENTE\",\"peso\":1,\"volumen\":1}]");
+        assertRespuestaIncompatible("[{\"nroPedido\":null,\"idDeposito\":4,\"estado\":\"PENDIENTE\",\"peso\":1,\"volumen\":1}]");
+        assertRespuestaIncompatible("[{\"nroPedido\":101,\"idDeposito\":4,\"estado\":\"PENDIENTE\",\"peso\":1,\"volumen\":1},"
+                + "{\"nroPedido\":101,\"idDeposito\":4,\"estado\":\"PENDIENTE\",\"peso\":1,\"volumen\":1}]");
+        assertRespuestaIncompatible("[{\"nroPedido\":101.9,\"idDeposito\":4,\"estado\":\"PENDIENTE\",\"peso\":1,\"volumen\":1}]");
+    }
+
+    @Test
+    @DisplayName("Rechaza redirecciones aunque tengan un cuerpo aparentemente válido")
+    void rechazaRedireccion() {
+        server.expect(requestTo(containsString("/pedidos")))
+                .andRespond(withStatus(HttpStatus.FOUND).contentType(MediaType.APPLICATION_JSON)
+                        .body("[{\"nroPedido\":101}]"));
+
+        assertThatThrownBy(() -> client.consultarPorLote(List.of(101)))
+                .isInstanceOf(ExternalServiceUnavailableException.class);
+        server.verify();
+    }
+
+    private void assertRespuestaIncompatible(String body) {
+        setUp();
+        server.expect(requestTo(containsString("/pedidos")))
+                .andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
+        assertThatThrownBy(() -> client.consultarPorLote(List.of(101)))
+                .isInstanceOf(ExternalServiceUnavailableException.class)
+                .satisfies(error -> assertThat(((BusinessException) error).getCode())
+                        .isEqualTo(ErrorCodes.SERVICIO_REMOTO_NO_DISPONIBLE));
         server.verify();
     }
 }

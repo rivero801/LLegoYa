@@ -54,6 +54,9 @@ class EntregasRepositoryTests {
     @Autowired
     private HistoricoEstadoEntregaRepository historicoEstadoEntregaRepository;
 
+    @Autowired
+    private backend.llegoya.entregas.service.VehiculoService vehiculoService;
+
     private Estado estadoVehiculoDisponible;
     private Estado estadoVehiculoEnViaje;
     private Estado estadoEntregaPlanificado;
@@ -273,5 +276,21 @@ class EntregasRepositoryTests {
         // Ahora el vehículo y los pedidos están liberados
         assertFalse(entregaRepository.existsByVehiculoInEntregaActiva("AG777ZZ"));
         assertTrue(paradaRepository.findPedidosConEntregaActiva(List.of(701, 702, 703)).isEmpty());
+    }
+
+    @Test
+    @DisplayName("T28: matrícula normalizada no elude la entrega activa del vehículo")
+    void testMatriculaCanonicaEnEntregaActiva() {
+        Vehiculo vehiculo = vehiculoRepository.save(new Vehiculo("AUDT280", depositoCentral,
+                estadoVehiculoDisponible, 1000.0, 6.0));
+        Entrega entrega = entregaRepository.save(new Entrega(vehiculo, LocalDateTime.now(), null));
+        historicoEstadoEntregaRepository.save(new HistoricoEstadoEntrega(entrega, estadoEntregaPlanificado,
+                LocalDateTime.now(), null));
+
+        for (String matricula : List.of("AUDT280", "audt280", " AUDT280 ")) {
+            var error = assertThrows(backend.llegoya.commons.exception.BusinessException.class,
+                    () -> vehiculoService.obtenerDisponibleParaAsignacion(matricula));
+            assertEquals("VEHICULO_NO_DISPONIBLE", error.getCode());
+        }
     }
 }

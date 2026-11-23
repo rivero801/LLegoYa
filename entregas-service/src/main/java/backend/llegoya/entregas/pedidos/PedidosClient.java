@@ -2,20 +2,24 @@ package backend.llegoya.entregas.pedidos;
 
 import backend.llegoya.commons.dto.PedidoResumenDTO;
 import backend.llegoya.commons.exception.BadRequestException;
-import backend.llegoya.commons.exception.BusinessException;
 import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.commons.exception.ExternalServiceUnavailableException;
 import backend.llegoya.commons.exception.ResourceNotFoundException;
 import backend.llegoya.commons.security.TechnicalHttpClient;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Cliente HTTP para consultar datos de pedidos en {@code pedidos-service}.
@@ -23,6 +27,11 @@ import org.springframework.web.client.RestClientException;
  */
 @Component
 public class PedidosClient implements ConsultorPedidos {
+    private static final String SERVICIO_NO_DISPONIBLE = "El servicio de pedidos no está disponible.";
+    private static final JsonMapper JSON = JsonMapper.builder()
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+            .build();
 
     private final RestClient restClient;
 
@@ -37,58 +46,67 @@ public class PedidosClient implements ConsultorPedidos {
 
     @Override
     public List<PedidoResumenDTO> consultarPorLote(List<Integer> pedidosIds) {
-        if (pedidosIds == null || pedidosIds.isEmpty()) {
+        if (pedidosIds == null || pedidosIds.isEmpty() || pedidosIds.stream().anyMatch(id -> id == null || id <= 0)
+                || new HashSet<>(pedidosIds).size() != pedidosIds.size()) {
             throw new BadRequestException(ErrorCodes.REQUEST_PLANIFICACION_INVALIDO,
-                    "La lista de IDs de pedidos no puede estar vacía.");
+                    "La lista de IDs de pedidos debe contener enteros positivos no repetidos.");
         }
 
         String idsParam = pedidosIds.stream()
                 .map(String::valueOf)
                 .collect(Collectors.joining(","));
 
-        final List<PedidoResumenDTO> pedidos;
+        final String respuesta;
         try {
-            pedidos = restClient.get()
+            respuesta = restClient.get()
                     .uri(uriBuilder -> uriBuilder.path("/pedidos").queryParam("ids", idsParam).build())
                     .retrieve()
-                    .body(new ParameterizedTypeReference<List<PedidoResumenDTO>>() {});
-        } catch (HttpStatusCodeException exception) {
-            if (exception.getStatusCode().value() == 404) {
-                throw new ResourceNotFoundException(ErrorCodes.RECURSO_NO_ENCONTRADO,
-                        "Uno o más pedidos no fueron encontrados en pedidos-service.");
-            }
-            if (exception.getStatusCode().value() == 400) {
-                throw new BadRequestException(ErrorCodes.REQUEST_PLANIFICACION_INVALIDO,
-                        "Solicitud de consulta de pedidos rechazada por pedidos-service.");
-            }
-            throw servicioNoDisponible(exception);
+                    .onStatus(status -> status.value() != 200, (request, response) -> {
+                        if (response.getStatusCode().value() == 404) {
+                            throw new ResourceNotFoundException(ErrorCodes.RECURSO_NO_ENCONTRADO,
+                                    "Uno o más pedidos no fueron encontrados en pedidos-service.");
+                        }
+                        throw servicioNoDisponible();
+                    })
+                    .body(String.class);
         } catch (ResourceAccessException exception) {
-            throw servicioNoDisponible(exception);
+            throw servicioNoDisponible();
         } catch (RestClientException exception) {
-            throw servicioNoDisponible(exception);
+            throw servicioNoDisponible();
         }
-
-        if (pedidos == null || pedidos.isEmpty()) {
-            throw new ResourceNotFoundException(ErrorCodes.RECURSO_NO_ENCONTRADO,
-                    "No se encontraron pedidos en pedidos-service para los IDs solicitados.");
-        }
-
-        Set<Integer> encontrados = pedidos.stream()
-                .map(PedidoResumenDTO::nroPedido)
-                .collect(Collectors.toSet());
-        List<Integer> faltantes = pedidosIds.stream()
-                .filter(id -> !encontrados.contains(id))
-                .toList();
-        if (!faltantes.isEmpty()) {
-            throw new ResourceNotFoundException(ErrorCodes.RECURSO_NO_ENCONTRADO,
-                    "No se encontraron todos los pedidos solicitados. Faltantes: " + faltantes + ".");
-        }
-
-        return pedidos;
+        return parsearRespuesta(respuesta, pedidosIds);
     }
 
-    private BusinessException servicioNoDisponible(Throwable cause) {
-        return new ExternalServiceUnavailableException(
-                "No se pudo consultar el lote de pedidos en pedidos-service: " + cause.getMessage(), cause);
+    private List<PedidoResumenDTO> parsearRespuesta(String respuesta, List<Integer> solicitados) {
+        try {
+            JsonNode raiz = respuesta == null ? null : JSON.readTree(respuesta);
+            if (raiz == null || !raiz.isArray() || raiz.size() != solicitados.size()) {
+                throw servicioNoDisponible();
+            }
+            Set<Integer> esperados = Set.copyOf(solicitados);
+            Set<Integer> recibidos = new HashSet<>();
+            List<PedidoResumenDTO> pedidos = new ArrayList<>(solicitados.size());
+            for (JsonNode nodo : raiz) {
+                if (nodo == null || !nodo.isObject()) {
+                    throw servicioNoDisponible();
+                }
+                JsonNode id = nodo.get("nroPedido");
+                if (id == null || !id.isIntegralNumber() || !id.canConvertToInt()
+                        || !recibidos.add(id.intValue()) || !esperados.contains(id.intValue())) {
+                    throw servicioNoDisponible();
+                }
+                pedidos.add(JSON.treeToValue(nodo, PedidoResumenDTO.class));
+            }
+            if (!recibidos.equals(esperados)) {
+                throw servicioNoDisponible();
+            }
+            return pedidos;
+        } catch (JacksonException | IllegalArgumentException exception) {
+            throw servicioNoDisponible();
+        }
+    }
+
+    private ExternalServiceUnavailableException servicioNoDisponible() {
+        return new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE);
     }
 }

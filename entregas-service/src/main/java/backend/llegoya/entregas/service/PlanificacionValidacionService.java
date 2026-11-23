@@ -3,8 +3,10 @@ package backend.llegoya.entregas.service;
 import backend.llegoya.commons.dto.PedidoResumenDTO;
 import backend.llegoya.commons.dto.PlanificarEntregaRequestDTO;
 import backend.llegoya.commons.exception.BadRequestException;
+import backend.llegoya.commons.exception.BusinessException;
 import backend.llegoya.commons.exception.ConflictException;
 import backend.llegoya.commons.exception.ErrorCodes;
+import backend.llegoya.commons.exception.ExternalServiceUnavailableException;
 import backend.llegoya.commons.exception.ResourceNotFoundException;
 import backend.llegoya.commons.exception.UnprocessableEntityException;
 import backend.llegoya.entregas.dto.ResultadoValidacionPlanificacion;
@@ -16,13 +18,13 @@ import backend.llegoya.entregas.repository.ParadaRepository;
 import java.math.BigDecimal;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.http.HttpStatus;
 
 /**
  * Servicio encargado de las validaciones de elegibilidad y capacidad para la planificación
@@ -156,19 +158,13 @@ public class PlanificacionValidacionService {
     }
 
     private void validarPedidosCompletos(List<Integer> pedidosIds, List<PedidoResumenDTO> pedidos) {
-        if (pedidos == null || pedidos.isEmpty()) {
-            throw new ResourceNotFoundException(ErrorCodes.RECURSO_NO_ENCONTRADO,
-                    "No se encontraron pedidos en pedidos-service para los IDs solicitados: " + pedidosIds + ".");
+        if (pedidos == null || pedidos.size() != pedidosIds.size()
+                || pedidos.stream().anyMatch(pedido -> pedido == null || pedido.nroPedido() == null)) {
+            throw respuestaPedidosInvalida();
         }
-        Set<Integer> encontrados = pedidos.stream()
-                .map(PedidoResumenDTO::nroPedido)
-                .collect(Collectors.toSet());
-        List<Integer> faltantes = pedidosIds.stream()
-                .filter(id -> !encontrados.contains(id))
-                .toList();
-        if (!faltantes.isEmpty()) {
-            throw new ResourceNotFoundException(ErrorCodes.RECURSO_NO_ENCONTRADO,
-                    "No se encontraron todos los pedidos solicitados. Faltantes: " + faltantes + ".");
+        Set<Integer> encontrados = pedidos.stream().map(PedidoResumenDTO::nroPedido).collect(Collectors.toSet());
+        if (encontrados.size() != pedidos.size() || !encontrados.equals(Set.copyOf(pedidosIds))) {
+            throw respuestaPedidosInvalida();
         }
     }
 
@@ -192,25 +188,21 @@ public class PlanificacionValidacionService {
         BigDecimal totalVolumen = BigDecimal.ZERO;
 
         for (PedidoResumenDTO pedido : pedidos) {
-            if (pedido.peso() == null || pedido.peso() < 0) {
-                throw new UnprocessableEntityException(ErrorCodes.CAPACIDAD_EXCEDIDA,
-                        "El pedido " + pedido.nroPedido() + " tiene un peso inválido: " + pedido.peso() + ".");
+            if (!esMagnitudPositivaYFinita(pedido.peso())) {
+                throw respuestaPedidosInvalida();
             }
-            if (pedido.volumen() == null || pedido.volumen() < 0) {
-                throw new UnprocessableEntityException(ErrorCodes.CAPACIDAD_EXCEDIDA,
-                        "El pedido " + pedido.nroPedido() + " tiene un volumen inválido: " + pedido.volumen() + ".");
+            if (!esMagnitudPositivaYFinita(pedido.volumen())) {
+                throw respuestaPedidosInvalida();
             }
             totalPeso = totalPeso.add(BigDecimal.valueOf(pedido.peso()));
             totalVolumen = totalVolumen.add(BigDecimal.valueOf(pedido.volumen()));
         }
 
-        if (vehiculo.getCapacidadPeso() == null || vehiculo.getCapacidadPeso() <= 0) {
-            throw new UnprocessableEntityException(ErrorCodes.CAPACIDAD_EXCEDIDA,
-                    "El vehículo " + vehiculo.getCodMatricula() + " no tiene una capacidad de peso válida.");
+        if (!esMagnitudPositivaYFinita(vehiculo.getCapacidadPeso())) {
+            throw capacidadLocalInvalida("peso", vehiculo);
         }
-        if (vehiculo.getCapacidadVolumen() == null || vehiculo.getCapacidadVolumen() <= 0) {
-            throw new UnprocessableEntityException(ErrorCodes.CAPACIDAD_EXCEDIDA,
-                    "El vehículo " + vehiculo.getCodMatricula() + " no tiene una capacidad de volumen válida.");
+        if (!esMagnitudPositivaYFinita(vehiculo.getCapacidadVolumen())) {
+            throw capacidadLocalInvalida("volumen", vehiculo);
         }
 
         BigDecimal capacidadPeso = BigDecimal.valueOf(vehiculo.getCapacidadPeso());
@@ -218,20 +210,31 @@ public class PlanificacionValidacionService {
 
         if (totalPeso.compareTo(capacidadPeso) > 0) {
             throw new UnprocessableEntityException(ErrorCodes.CAPACIDAD_EXCEDIDA,
-                    String.format(Locale.ROOT,
-                            "El peso total de los pedidos (%.2f kg) supera la capacidad máxima del vehículo %s (%.2f kg).",
-                            totalPeso.doubleValue(), vehiculo.getCodMatricula(), capacidadPeso.doubleValue()));
+                    "El peso total de los pedidos (" + totalPeso.toPlainString() + " kg) supera la capacidad máxima del vehículo "
+                            + vehiculo.getCodMatricula() + " (" + capacidadPeso.toPlainString() + " kg).");
         }
 
         if (totalVolumen.compareTo(capacidadVolumen) > 0) {
             throw new UnprocessableEntityException(ErrorCodes.CAPACIDAD_EXCEDIDA,
-                    String.format(Locale.ROOT,
-                            "El volumen total de los pedidos (%.2f m³) supera la capacidad máxima del vehículo %s (%.2f m³).",
-                            totalVolumen.doubleValue(), vehiculo.getCodMatricula(), capacidadVolumen.doubleValue()));
+                    "El volumen total de los pedidos (" + totalVolumen.toPlainString() + " m³) supera la capacidad máxima del vehículo "
+                            + vehiculo.getCodMatricula() + " (" + capacidadVolumen.toPlainString() + " m³).");
         }
 
         return new TotalesCapacidad(totalPeso, totalVolumen);
     }
 
     private record TotalesCapacidad(BigDecimal peso, BigDecimal volumen) {}
+
+    private boolean esMagnitudPositivaYFinita(Double valor) {
+        return valor != null && Double.isFinite(valor) && valor > 0;
+    }
+
+    private ExternalServiceUnavailableException respuestaPedidosInvalida() {
+        return new ExternalServiceUnavailableException("Pedidos-service devolvió datos incompatibles con el contrato.");
+    }
+
+    private BusinessException capacidadLocalInvalida(String magnitud, Vehiculo vehiculo) {
+        return new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.ERROR_INTERNO_SERVIDOR,
+                "El vehículo " + vehiculo.getCodMatricula() + " tiene una capacidad de " + magnitud + " inválida.");
+    }
 }

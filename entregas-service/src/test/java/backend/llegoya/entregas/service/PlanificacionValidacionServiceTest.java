@@ -214,6 +214,44 @@ class PlanificacionValidacionServiceTest {
                         assertThat(b.getCode()).isEqualTo(ErrorCodes.CAPACIDAD_EXCEDIDA);
                     });
         }
+
+        @Test
+        @DisplayName("Magnitudes remotas cero o no finitas se rechazan como falla de pedidos-service")
+        void rechazaMagnitudesRemotasInvalidas() {
+            for (double magnitud : List.of(0.0, Double.POSITIVE_INFINITY, Double.NaN)) {
+                var request = new PlanificarEntregaRequestDTO(1, "AE123BC", List.of(101));
+                when(depositoRepository.findById(1)).thenReturn(Optional.of(depositoActivo));
+                when(vehiculoService.obtenerDisponibleParaAsignacion("AE123BC")).thenReturn(vehiculoValido);
+                when(paradaRepository.findPedidosConEntregaActiva(List.of(101))).thenReturn(List.of());
+                when(consultorPedidos.consultarPorLote(List.of(101)))
+                        .thenReturn(List.of(new PedidoResumenDTO(101, 1, "PENDIENTE", magnitud, 1.0, false, null)));
+
+                assertThatThrownBy(() -> service.validar(request))
+                        .isInstanceOf(ExternalServiceUnavailableException.class)
+                        .satisfies(error -> assertThat(((BusinessException) error).getStatus())
+                                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+            }
+        }
+
+        @Test
+        @DisplayName("Capacidades locales no finitas se rechazan como error interno controlado")
+        void rechazaCapacidadesLocalesNoFinitas() {
+            Vehiculo corrupto = new Vehiculo("CORRUPTO", depositoActivo, estadoDisponible, Double.POSITIVE_INFINITY, Double.NaN);
+            var request = new PlanificarEntregaRequestDTO(1, "CORRUPTO", List.of(101));
+            when(depositoRepository.findById(1)).thenReturn(Optional.of(depositoActivo));
+            when(vehiculoService.obtenerDisponibleParaAsignacion("CORRUPTO")).thenReturn(corrupto);
+            when(paradaRepository.findPedidosConEntregaActiva(List.of(101))).thenReturn(List.of());
+            when(consultorPedidos.consultarPorLote(List.of(101)))
+                    .thenReturn(List.of(new PedidoResumenDTO(101, 1, "PENDIENTE", 1.0, 1.0, false, null)));
+
+            assertThatThrownBy(() -> service.validar(request))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(error -> {
+                        var business = (BusinessException) error;
+                        assertThat(business.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+                        assertThat(business.getCode()).isEqualTo(ErrorCodes.ERROR_INTERNO_SERVIDOR);
+                    });
+        }
     }
 
     @Nested
