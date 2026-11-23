@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.queryParam;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withBadRequest;
@@ -108,6 +110,32 @@ class PedidosClientTest {
         assertThat(pedidos.get(0).estado()).isEqualTo("PENDIENTE");
         assertThat(pedidos.get(1).nroPedido()).isEqualTo(102);
         assertThat(pedidos.get(1).peso()).isEqualTo(8.0);
+        server.verify();
+    }
+
+    @Test
+    void notificaInicioDeRutaConPayloadYClaveIdempotente() {
+        server.expect(requestTo("http://pedidos-service.test/pedidos/101/inicio-ruta"))
+                .andExpect(method(HttpMethod.PATCH))
+                .andExpect(header("X-Idempotency-Key", "parada-501-inicio-ruta"))
+                .andExpect(content().json("{\"idEntrega\":70,\"codParada\":501}"))
+                .andRespond(withSuccess());
+
+        client.iniciarRuta(101, 70, 501);
+
+        server.verify();
+    }
+
+    @Test
+    void mapeaConflictoDePedidoComoTransicionInvalida() {
+        server.expect(requestTo("http://pedidos-service.test/pedidos/101/inicio-ruta"))
+                .andExpect(method(HttpMethod.PATCH))
+                .andRespond(withStatus(HttpStatus.CONFLICT));
+
+        assertThatThrownBy(() -> client.iniciarRuta(101, 70, 501))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getStatus())
+                .isEqualTo(HttpStatus.CONFLICT);
         server.verify();
     }
 

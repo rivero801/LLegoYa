@@ -3,6 +3,8 @@ package backend.llegoya.entregas.service;
 import backend.llegoya.commons.exception.BusinessException;
 import backend.llegoya.commons.exception.ResourceNotFoundException;
 import backend.llegoya.entregas.entity.*;
+import backend.llegoya.entregas.mapper.ConsultaEntregaMapper;
+import backend.llegoya.entregas.pedidos.NotificadorInicioRutaPedidos;
 import backend.llegoya.entregas.repository.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,6 +14,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.*;
@@ -25,10 +28,12 @@ class EntregaEstadoServiceTest {
     @Mock EstadoRepository estados;
     @Mock ParadaRepository paradas;
     @Mock VehiculoRepository vehiculos;
+    @Mock NotificadorInicioRutaPedidos notificadorInicioRutaPedidos;
     EntregaEstadoService service;
 
     @BeforeEach void setUp() {
-        service = new EntregaEstadoService(entregas, historicos, estados, paradas, vehiculos);
+        service = new EntregaEstadoService(entregas, historicos, estados, paradas, vehiculos,
+                new ConsultaEntregaMapper(), notificadorInicioRutaPedidos);
     }
 
     @Test void iniciaEntregaPlanificadaYRegistraFechasEstados() {
@@ -40,6 +45,7 @@ class EntregaEstadoServiceTest {
                 .thenReturn(Optional.of(estado("EN_CURSO", "ENTREGA")));
         when(estados.findByNombreAndAmbito("EN_VIAJE", "VEHICULO"))
                 .thenReturn(Optional.of(estado("EN_VIAJE", "VEHICULO")));
+        when(paradas.findByEntrega_IdEntregaOrderByOrdenAsc(1)).thenReturn(List.of(parada(101, 501)));
         when(historicos.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(vehiculos.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(entregas.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -50,6 +56,7 @@ class EntregaEstadoServiceTest {
         assertThat(iniciada.getFechaFin()).isNull();
         assertThat(iniciada.getEstadoActual().getNombre()).isEqualTo("EN_CURSO");
         assertThat(iniciada.getVehiculo().getEstado().getNombre()).isEqualTo("EN_VIAJE");
+        verify(notificadorInicioRutaPedidos).iniciarRuta(101, 1, 501);
     }
 
     @Test void noFinalizaEntregaConParadasPendientes() {
@@ -57,11 +64,39 @@ class EntregaEstadoServiceTest {
         when(entregas.findById(1)).thenReturn(Optional.of(entrega));
         when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1))
                 .thenReturn(Optional.of(entrega.getHistoricos().getFirst()));
-        when(paradas.countByEntregaIdAndEstadoNombre(1, "PENDIENTE")).thenReturn(1L);
+        when(paradas.findByEntrega_IdEntregaOrderByOrdenAsc(1)).thenReturn(List.of(parada("PENDIENTE")));
 
         assertThatThrownBy(() -> service.finalizar(1)).isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getStatus()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(entrega.getFechaFin()).isNull();
+        assertThat(entrega.getEstadoActual().getNombre()).isEqualTo("EN_CURSO");
+        assertThat(entrega.getVehiculo().getEstado().getNombre()).isEqualTo("EN_VIAJE");
         verify(entregas, never()).save(any());
+        verify(historicos, never()).save(any());
+        verifyNoInteractions(vehiculos);
+    }
+
+    @Test void noIniciaLaEntregaSiPedidosServiceRechazaUnPedido() {
+        Entrega entrega = entrega("PLANIFICADO", "DISPONIBLE");
+        when(entregas.findById(1)).thenReturn(Optional.of(entrega));
+        when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1))
+                .thenReturn(Optional.of(entrega.getHistoricos().getFirst()));
+        when(estados.findByNombreAndAmbito("EN_CURSO", "ENTREGA"))
+                .thenReturn(Optional.of(estado("EN_CURSO", "ENTREGA")));
+        when(estados.findByNombreAndAmbito("EN_VIAJE", "VEHICULO"))
+                .thenReturn(Optional.of(estado("EN_VIAJE", "VEHICULO")));
+        when(paradas.findByEntrega_IdEntregaOrderByOrdenAsc(1)).thenReturn(List.of(parada(101, 501)));
+        doThrow(new BusinessException(HttpStatus.CONFLICT, "TRANSICION_ESTADO_INVALIDA", "Rechazado"))
+                .when(notificadorInicioRutaPedidos).iniciarRuta(101, 1, 501);
+
+        assertThatThrownBy(() -> service.iniciar(1)).isInstanceOf(BusinessException.class);
+
+        assertThat(entrega.getEstadoActual().getNombre()).isEqualTo("PLANIFICADO");
+        assertThat(entrega.getFechaInicio()).isNull();
+        assertThat(entrega.getVehiculo().getEstado().getNombre()).isEqualTo("DISPONIBLE");
+        verify(entregas, never()).save(any());
+        verify(historicos, never()).save(any());
+        verifyNoInteractions(vehiculos);
     }
 
     @Test void finalizaCuandoTodasLasParadasSonFinales() {
@@ -69,7 +104,7 @@ class EntregaEstadoServiceTest {
         when(entregas.findById(1)).thenReturn(Optional.of(entrega));
         when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1))
                 .thenReturn(Optional.of(entrega.getHistoricos().getFirst()));
-        when(paradas.countByEntregaIdAndEstadoNombre(1, "PENDIENTE")).thenReturn(0L);
+        when(paradas.findByEntrega_IdEntregaOrderByOrdenAsc(1)).thenReturn(List.of(parada("ENTREGADA"), parada("FALLIDA")));
         when(estados.findByNombreAndAmbito("FINALIZADO", "ENTREGA"))
                 .thenReturn(Optional.of(estado("FINALIZADO", "ENTREGA")));
         when(estados.findByNombreAndAmbito("DISPONIBLE", "VEHICULO"))
@@ -83,6 +118,68 @@ class EntregaEstadoServiceTest {
         assertThat(finalizada.getFechaFin()).isNotNull();
         assertThat(finalizada.getEstadoActual().getNombre()).isEqualTo("FINALIZADO");
         assertThat(finalizada.getVehiculo().getEstado().getNombre()).isEqualTo("DISPONIBLE");
+        verify(historicos, times(2)).save(any());
+        verify(vehiculos).save(entrega.getVehiculo());
+    }
+
+    @Test void finalizaEnviandoVehiculoAMantenimiento() {
+        Entrega entrega = entrega("EN_CURSO", "EN_VIAJE");
+        when(entregas.findById(1)).thenReturn(Optional.of(entrega));
+        when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1))
+                .thenReturn(Optional.of(entrega.getHistoricos().getFirst()));
+        when(paradas.findByEntrega_IdEntregaOrderByOrdenAsc(1)).thenReturn(List.of(parada("ENTREGADA")));
+        when(estados.findByNombreAndAmbito("FINALIZADO", "ENTREGA"))
+                .thenReturn(Optional.of(estado("FINALIZADO", "ENTREGA")));
+        when(estados.findByNombreAndAmbito("EN_MANTENIMIENTO", "VEHICULO"))
+                .thenReturn(Optional.of(estado("EN_MANTENIMIENTO", "VEHICULO")));
+        when(historicos.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(vehiculos.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(entregas.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        var response = service.cerrar(1, true);
+
+        assertThat(response.estado()).isEqualTo("FINALIZADO");
+        assertThat(entrega.getVehiculo().getEstado().getNombre()).isEqualTo("EN_MANTENIMIENTO");
+    }
+
+    @Test void rechazaEntregaSinParadasYNoPersisteCambios() {
+        Entrega entrega = entrega("EN_CURSO", "EN_VIAJE");
+        when(entregas.findById(1)).thenReturn(Optional.of(entrega));
+        when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1))
+                .thenReturn(Optional.of(entrega.getHistoricos().getFirst()));
+        when(paradas.findByEntrega_IdEntregaOrderByOrdenAsc(1)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.finalizar(1)).isInstanceOf(BusinessException.class);
+        assertThat(entrega.getFechaFin()).isNull();
+        assertThat(entrega.getEstadoActual().getNombre()).isEqualTo("EN_CURSO");
+        assertThat(entrega.getVehiculo().getEstado().getNombre()).isEqualTo("EN_VIAJE");
+        verifyNoInteractions(vehiculos);
+        verify(entregas, never()).save(any());
+        verify(historicos, never()).save(any());
+    }
+
+    @Test void rechazaEntregaFinalizadaYVehiculoQueNoEstaEnViaje() {
+        Entrega finalizada = entrega("FINALIZADO", "DISPONIBLE");
+        when(entregas.findById(1)).thenReturn(Optional.of(finalizada));
+        when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1))
+                .thenReturn(Optional.of(finalizada.getHistoricos().getFirst()));
+        assertThatThrownBy(() -> service.finalizar(1)).isInstanceOf(BusinessException.class);
+        verify(entregas, never()).save(any());
+
+        Entrega inconsistent = entrega("EN_CURSO", "DISPONIBLE");
+        when(entregas.findById(2)).thenReturn(Optional.of(inconsistent));
+        when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(2))
+                .thenReturn(Optional.of(inconsistent.getHistoricos().getFirst()));
+        assertThatThrownBy(() -> service.finalizar(2)).isInstanceOf(BusinessException.class);
+        verify(paradas, never()).findByEntrega_IdEntregaOrderByOrdenAsc(2);
+        verify(entregas, never()).save(any());
+    }
+
+    @Test void rechazaEntregaInexistente() {
+        when(entregas.findById(404)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.finalizar(404)).isInstanceOf(ResourceNotFoundException.class);
+        verifyNoInteractions(vehiculos);
+        verify(entregas, never()).save(any());
     }
 
     @Test void rechazaInicioRepetido() {
@@ -113,7 +210,10 @@ class EntregaEstadoServiceTest {
     }
 
     private static Entrega entrega(String estadoEntrega, String estadoVehiculo) {
-        Vehiculo vehiculo = new Vehiculo("AA111BB", null, estado(estadoVehiculo, "VEHICULO"), 1200.0, 8.0);
+        Deposito deposito = new Deposito();
+        deposito.setIdDeposito(7);
+        deposito.setNombre("Central");
+        Vehiculo vehiculo = new Vehiculo("AA111BB", deposito, estado(estadoVehiculo, "VEHICULO"), 1200.0, 8.0);
         Entrega entrega = new Entrega(vehiculo, null, null);
         entrega.setIdEntrega(1);
         entrega.addHistorico(new HistoricoEstadoEntrega(entrega, estado(estadoEntrega, "ENTREGA"),
@@ -123,5 +223,18 @@ class EntregaEstadoServiceTest {
 
     private static Estado estado(String nombre, String ambito) {
         return new Estado(nombre, ambito);
+    }
+
+    private static Parada parada(String nombreEstado) {
+        Parada parada = new Parada();
+        parada.setEstado(estado(nombreEstado, "PARADA"));
+        return parada;
+    }
+
+    private static Parada parada(Integer nroPedido, Integer codParada) {
+        Parada parada = parada("PENDIENTE");
+        parada.setNroPedido(nroPedido);
+        parada.setCodParada(codParada);
+        return parada;
     }
 }

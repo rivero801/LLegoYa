@@ -2,7 +2,9 @@ package backend.llegoya.entregas.pedidos;
 
 import backend.llegoya.commons.dto.DireccionDTO;
 import backend.llegoya.commons.dto.PedidoResumenDTO;
+import backend.llegoya.commons.dto.InicioRutaRequestDTO;
 import backend.llegoya.commons.exception.BadRequestException;
+import backend.llegoya.commons.exception.BusinessException;
 import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.commons.exception.ExternalServiceUnavailableException;
 import backend.llegoya.commons.exception.ResourceNotFoundException;
@@ -17,6 +19,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import tools.jackson.core.JacksonException;
@@ -30,7 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Implementa {@link ConsultorPedidos} para la validación de elegibilidad y capacidad en T28.
  */
 @Component
-public class PedidosClient implements ConsultorPedidos {
+public class PedidosClient implements ConsultorPedidos, NotificadorInicioRutaPedidos {
     private static final String SERVICIO_NO_DISPONIBLE = "El servicio de pedidos no está disponible.";
     private static final Set<String> ESTADOS_PEDIDO = Set.of("PENDIENTE", "EN_RUTA", "ENTREGADO", "DEVUELTO", "CANCELADO");
     private static final JsonMapper JSON = JsonMapper.builder()
@@ -79,6 +82,32 @@ public class PedidosClient implements ConsultorPedidos {
             throw servicioNoDisponible();
         }
         return parsearRespuesta(respuesta, pedidosIds);
+    }
+
+    @Override
+    public void iniciarRuta(Integer nroPedido, Integer idEntrega, Integer codParada) {
+        if (nroPedido == null || nroPedido <= 0 || idEntrega == null || idEntrega <= 0
+                || codParada == null || codParada <= 0) {
+            throw new BadRequestException(ErrorCodes.SOLICITUD_INVALIDA,
+                    "El inicio de ruta requiere identificadores positivos de pedido, entrega y parada.");
+        }
+        try {
+            restClient.patch()
+                    .uri("/pedidos/{id}/inicio-ruta", nroPedido)
+                    .header("X-Idempotency-Key", "parada-" + codParada + "-inicio-ruta")
+                    .body(new InicioRutaRequestDTO(idEntrega, codParada))
+                    .retrieve()
+                    .onStatus(status -> status.value() == HttpStatus.CONFLICT.value(), (request, response) -> {
+                        throw new BusinessException(HttpStatus.CONFLICT, ErrorCodes.TRANSICION_ESTADO_INVALIDA,
+                                "El pedido " + nroPedido + " no admite iniciar esta ruta.");
+                    })
+                    .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
+                        throw servicioNoDisponible();
+                    })
+                    .toBodilessEntity();
+        } catch (RestClientException exception) {
+            throw new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE, exception);
+        }
     }
 
     private List<PedidoResumenDTO> parsearRespuesta(String respuesta, List<Integer> solicitados) {
