@@ -90,8 +90,8 @@ Pedidos puede aceptar una edición o cancelación mientras Entregas crea una res
 
 ## Límites implementados
 
-- No hay worker, scheduler, outbox ni cola de revisión que retome comandos de Entregas tras reiniciar.
-- La idempotencia distribuida depende de que el llamador vuelva a enviar la misma solicitud. Entregas no ofrece un endpoint para consultar o reanudar una operación pendiente por clave.
+- Para los intentos fallidos, la outbox y el scheduler de T35 retoman automáticamente los comandos pendientes tras reiniciar. Entregas no ofrece un endpoint público para consultar su estado ni para forzar un reintento manual.
+- Para los comandos de inicio de ruta, la idempotencia depende de que el llamador vuelva a enviar la misma solicitud. Entregas no persiste esos comandos en la outbox de T35.
 - Para el éxito, el cliente de Entregas no puede volver a enviar la fecha anterior: el endpoint la genera en el servidor y no se persiste antes de llamar a Pedidos. Un timeout después del commit remoto puede dejar un resultado que requiere reconciliación.
 - El inicio puede dejar confirmaciones parciales en Pedidos; no existe compensación automática.
 - Pedidos solo valida su estado `PENDIENTE` al editar o cancelar. No consulta las reservas creadas por Entregas; por ello un pedido planificado puede modificarse o cancelarse antes del inicio del recorrido.
