@@ -90,6 +90,10 @@ erDiagram
         Integer orden
         Double distancia_Tramo_Metros
         Double duracion_Tramo_Segundos
+        String motivo_Fallo
+        String motivo_Intento_Fallo
+        Instant fecha_Intento_Fallo
+        DateTime fecha_Resolucion
     }
 
     HISTORICO_ESTADO_PEDIDO {

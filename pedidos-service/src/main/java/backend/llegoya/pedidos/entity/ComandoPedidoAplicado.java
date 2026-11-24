@@ -116,7 +116,8 @@ public class ComandoPedidoAplicado {
                 && Objects.equals(pedido.getNroPedido(), nroPedido)
                 && Objects.equals(this.idEntrega, idEntrega)
                 && Objects.equals(claveIdempotencia, clave)
-                && Objects.equals(this.motivo, motivo);
+                && Objects.equals(this.motivo, motivo)
+                && Objects.equals(this.fechaIntento, fechaIntento);
     }
 
     public boolean representaMismoInicioRuta(Integer nroPedido, Integer idEntrega, String clave) {

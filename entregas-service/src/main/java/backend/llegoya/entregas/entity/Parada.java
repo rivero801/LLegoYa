@@ -1,6 +1,7 @@
 package backend.llegoya.entregas.entity;
 
 import jakarta.persistence.*;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Objects;
 
@@ -52,6 +53,12 @@ public class Parada {
 
     @Column(name = "motivo_fallo")
     private String motivoFallo;
+
+    @Column(name = "motivo_intento_fallo", length = 1000)
+    private String motivoIntentoFallo;
+
+    @Column(name = "fecha_intento_fallo")
+    private Instant fechaIntentoFallo;
 
     public Parada() {
     }
@@ -142,6 +149,22 @@ public class Parada {
 
     public void setMotivoFallo(String motivoFallo) {
         this.motivoFallo = motivoFallo;
+    }
+
+    public String getMotivoIntentoFallo() {
+        return motivoIntentoFallo;
+    }
+
+    public void setMotivoIntentoFallo(String motivoIntentoFallo) {
+        this.motivoIntentoFallo = motivoIntentoFallo;
+    }
+
+    public Instant getFechaIntentoFallo() {
+        return fechaIntentoFallo;
+    }
+
+    public void setFechaIntentoFallo(Instant fechaIntentoFallo) {
+        this.fechaIntentoFallo = fechaIntentoFallo;
     }
 
     @Override

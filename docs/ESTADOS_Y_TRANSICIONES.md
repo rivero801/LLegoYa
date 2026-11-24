@@ -114,7 +114,7 @@ stateDiagram-v2
 | :--- | :--- | :--- | :--- | :--- |
 | *(Inicio)* | `PENDIENTE` | Interno en `POST /entregas` | Crea una fila en `PARADA` por cada pedido con `nro_Pedido`, `id_Direccion` de destino y su `orden` de visita calculado por OSRM. | — |
 | `PENDIENTE` | `ENTREGADA` | `PATCH /paradas/{id}/entrega` (`REPARTIDOR`) | **RN03:** Valida entrega padre `EN_CURSO` y parada `PENDIENTE`. Invoca `PATCH /pedidos/{id}/entrega` en `pedidos-service` y actualiza parada a `ENTREGADA`. | Parada ya resuelta (`409`) o entrega no está `EN_CURSO` (`409`). |
-| `PENDIENTE` | `FALLIDA` | `PATCH /paradas/{id}/fallo` (`REPARTIDOR`) | **RN01, RN04:** Exige `motivo` obligatorio. Valida entrega `EN_CURSO` y parada `PENDIENTE`. Invoca idempotentemente `PATCH /pedidos/{id}/intento-fallido` y actualiza parada a `FALLIDA`. | Falta `motivo` (`400`), parada ya resuelta (`409`) o entrega no está `EN_CURSO` (`409`). |
+| `PENDIENTE` | `FALLIDA` | `PATCH /paradas/{id}/fallo` (`OPERADOR_LOGISTICO` / `REPARTIDOR`) | **RN01, RN04:** Exige motivo normalizado de 1 a 1000 caracteres. Persiste motivo y fecha de intento antes de llamar a Pedidos; reutiliza ambos en reintentos. Solo tras `2xx` cambia la parada a `FALLIDA` y registra fecha de resolución. Una repetición del mismo comando devuelve `200` sin repetir el efecto remoto. | Motivo inválido (`400`), payload distinto para la misma parada, desenlace incompatible o entrega fuera de `EN_CURSO` (`409`); Pedidos no disponible tras reintentos (`503`), conservando la parada `PENDIENTE` y la intención original. |
 
 ---
 

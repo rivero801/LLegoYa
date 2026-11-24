@@ -49,7 +49,8 @@ public class ConsultaEntregaMapper {
                         Comparator.nullsLast(Integer::compareTo)))
                 .map(parada -> new ParadaRutaDTO(parada.getCodParada(), parada.getOrden(),
                         parada.getNroPedido(), parada.getIdDireccion(), parada.getEstado().getNombre(),
-                        parada.getDistanciaTramoMetros(), parada.getDuracionTramoSegundos()))
+                        parada.getDistanciaTramoMetros(), parada.getDuracionTramoSegundos(),
+                        parada.getFechaResolucion(), parada.getMotivoFallo()))
                 .toList();
     }
 

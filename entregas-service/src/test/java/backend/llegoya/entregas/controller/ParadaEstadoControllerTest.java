@@ -10,6 +10,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -59,5 +60,16 @@ class ParadaEstadoControllerTest {
         mvc.perform(patch("/paradas/501/fallo").contentType("application/json")
                         .content("{\"motivo\":\" \"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void endpointDeFalloRechazaMotivoDeMasDeMilCaracteres() throws Exception {
+        String motivo = "x".repeat(1001);
+
+        mvc.perform(patch("/paradas/501/fallo").contentType("application/json")
+                        .content("{\"motivo\":\"" + motivo + "\"}"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(service);
     }
 }

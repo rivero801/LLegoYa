@@ -42,10 +42,10 @@ public class ParadaEstadoController {
     @PatchMapping("/{id}/fallo")
     @PreAuthorize("hasAnyRole('REPARTIDOR', 'OPERADOR_LOGISTICO')")
     @ResponseStatus(HttpStatus.OK)
-    @Operation(summary = "Registrar un intento fallido", description = "Notifica el fallo a pedidos-service y conserva la parada en el historial de la entrega.")
+    @Operation(summary = "Registrar un intento fallido", description = "Persiste la intención, notifica idempotentemente a pedidos-service y confirma la parada tras recibir éxito.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Intento fallido registrado o reintento idempotente"),
-            @ApiResponse(responseCode = "400", description = "El motivo es obligatorio"),
+            @ApiResponse(responseCode = "400", description = "El motivo es obligatorio y admite hasta 1000 caracteres"),
             @ApiResponse(responseCode = "404", description = "Parada o pedido inexistente"),
             @ApiResponse(responseCode = "409", description = "Estado incompatible con el intento fallido"),
             @ApiResponse(responseCode = "503", description = "No se pudo confirmar el fallo en pedidos-service")
