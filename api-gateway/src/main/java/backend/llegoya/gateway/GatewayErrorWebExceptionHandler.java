@@ -6,15 +6,21 @@ import backend.llegoya.commons.security.SecurityErrors;
 import backend.llegoya.commons.util.HeaderConstants;
 import backend.llegoya.commons.util.PublicRequestPath;
 import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.util.concurrent.TimeoutException;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebExceptionHandler;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
+import io.netty.channel.ConnectTimeoutException;
+import io.netty.handler.timeout.ReadTimeoutException;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -39,11 +45,15 @@ class GatewayErrorWebExceptionHandler implements WebExceptionHandler {
                 exchange.getRequest().getHeaders().getFirst(HeaderConstants.CORRELATION_ID_HEADER));
         String path = PublicRequestPath.sanitize(exchange.getRequest().getPath().value(),
                 exchange.getRequest().getPath().contextPath().value());
-        String code = status == HttpStatus.SERVICE_UNAVAILABLE
+        String code = status == HttpStatus.GATEWAY_TIMEOUT
+                ? "GATEWAY_TIMEOUT"
+                : status == HttpStatus.SERVICE_UNAVAILABLE
                 ? ErrorCodes.SERVICIO_REMOTO_NO_DISPONIBLE
                 : status == HttpStatus.NOT_FOUND ? ErrorCodes.RECURSO_NO_ENCONTRADO
                 : ErrorCodes.ERROR_INTERNO_SERVIDOR;
-        String message = status == HttpStatus.SERVICE_UNAVAILABLE
+        String message = status == HttpStatus.GATEWAY_TIMEOUT
+                ? "Un servicio necesario no respondió dentro del tiempo límite."
+                : status == HttpStatus.SERVICE_UNAVAILABLE
                 ? "Un servicio necesario no está disponible temporalmente."
                 : status == HttpStatus.NOT_FOUND ? "Recurso no encontrado."
                 : "Ocurrió un error interno inesperado al procesar la solicitud.";
@@ -58,14 +68,27 @@ class GatewayErrorWebExceptionHandler implements WebExceptionHandler {
 
     private HttpStatus statusFor(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof ConnectException || cause instanceof TimeoutException) {
+            if (cause instanceof SocketTimeoutException
+                    || cause instanceof HttpTimeoutException
+                    || cause instanceof ReadTimeoutException
+                    || cause instanceof TimeoutException) {
+                return HttpStatus.GATEWAY_TIMEOUT;
+            }
+            if (cause instanceof ConnectTimeoutException) {
+                return HttpStatus.GATEWAY_TIMEOUT;
+            }
+            if (cause instanceof ConnectException || cause instanceof WebClientRequestException) {
                 return HttpStatus.SERVICE_UNAVAILABLE;
             }
         }
         if (failure instanceof ResponseStatusException responseStatusException) {
-            HttpStatus status = HttpStatus.valueOf(responseStatusException.getStatusCode().value());
-            return status.is5xxServerError() && status != HttpStatus.SERVICE_UNAVAILABLE
-                    ? HttpStatus.INTERNAL_SERVER_ERROR : status;
+            HttpStatusCode status = responseStatusException.getStatusCode();
+            return status.value() == HttpStatus.GATEWAY_TIMEOUT.value()
+                    ? HttpStatus.GATEWAY_TIMEOUT
+                    : status.value() == HttpStatus.SERVICE_UNAVAILABLE.value()
+                    ? HttpStatus.SERVICE_UNAVAILABLE
+                    : status.is5xxServerError() ? HttpStatus.INTERNAL_SERVER_ERROR
+                    : HttpStatus.valueOf(status.value());
         }
         return HttpStatus.INTERNAL_SERVER_ERROR;
     }

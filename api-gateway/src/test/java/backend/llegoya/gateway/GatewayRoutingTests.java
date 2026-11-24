@@ -176,12 +176,12 @@ class GatewayRoutingTests {
         HttpResponse<String> pedidosDoc = send("GET", "/openapi/pedidos", "");
         assertThat(pedidosDoc.statusCode()).isEqualTo(201);
         assertThat(pedidosDoc.body()).isEqualTo("pedidos");
-        assertThat(PEDIDOS_REQUESTS).containsExactly(new ReceivedRequest("GET", "/v3/api-docs", "", ""));
+        assertThat(PEDIDOS_REQUESTS).containsExactly(new ReceivedRequest("GET", "/v3/api-docs", null, ""));
 
         HttpResponse<String> entregasDoc = send("GET", "/openapi/entregas", "");
         assertThat(entregasDoc.statusCode()).isEqualTo(200);
         assertThat(entregasDoc.body()).isEqualTo("entregas");
-        assertThat(ENTREGAS_REQUESTS).containsExactly(new ReceivedRequest("GET", "/v3/api-docs", "", ""));
+        assertThat(ENTREGAS_REQUESTS).containsExactly(new ReceivedRequest("GET", "/v3/api-docs", null, ""));
     }
 
     @ParameterizedTest
