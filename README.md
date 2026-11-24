@@ -215,6 +215,10 @@ El Compose ya ofrece defaults, así que estas variables no son obligatorias en u
 
 Los valores son los de `.env.example`, salvo `GATEWAY_PORT`, que se define como `8080` en el Compose raíz. Si no existe `.env`, Compose aplica esos defaults directamente.
 
+El cliente de OSRM solicita `Accept-Encoding: identity` porque el servidor público puede etiquetar un cuerpo gzip como `deflate`.
+
+**Deuda técnica de planificación.** El Gateway espera 5 segundos, mientras que los reintentos de OSRM y las consultas secuenciales a otros servicios pueden superar ese tiempo. El Gateway puede responder 504 mientras Entregas sigue procesando. Queda pendiente coordinar los plazos y ajustar los reintentos a los fallos de lectura recuperables y a los límites del proveedor.
+
 Las URLs internas de Pedidos y Entregas (`http://pedidos-service:8081` y `http://entregas-service:8082`) están fijadas dentro del Compose. Para ejecución con `java -jar`, las aplicaciones no leen `.env`: exportá explícitamente las variables JDBC, JWT y secretos que correspondan; los POM y `application.properties` describen los nombres y defaults.
 
 ### Puertos y credenciales locales

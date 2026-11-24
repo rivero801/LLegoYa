@@ -8,6 +8,7 @@ import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.commons.exception.ExternalServiceUnavailableException;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -18,17 +19,22 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.GZIPOutputStream;
+import java.util.zip.ZipException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.client.RestClient;
 
 /**
  * Pruebas de transporte HTTP real para OsrmClient (F04 / T40).
@@ -64,6 +70,47 @@ class OsrmTransportTest {
     void cerrar() {
         stub.stop(0);
         executor.close();
+    }
+
+    @Test
+    void solicitaIdentityYEvitaElGzipEtiquetadoComoDeflate() throws IOException {
+        var gzip = new ByteArrayOutputStream();
+        try (var compresor = new GZIPOutputStream(gzip)) {
+            compresor.write(RESPUESTA_VALIDA.getBytes(StandardCharsets.UTF_8));
+        }
+        var codificaciones = new AtomicReference<List<String>>();
+        stub.createContext("/trip/v1/driving/", exchange -> {
+            try (exchange) {
+                var aceptadas = exchange.getRequestHeaders().get(HttpHeaders.ACCEPT_ENCODING);
+                codificaciones.set(aceptadas);
+                if (List.of("identity").equals(aceptadas)) {
+                    responder(exchange, 200, RESPUESTA_VALIDA);
+                    return;
+                }
+                exchange.getResponseHeaders().set(HttpHeaders.CONTENT_TYPE, "application/json");
+                exchange.getResponseHeaders().set(HttpHeaders.CONTENT_ENCODING, "deflate");
+                exchange.sendResponseHeaders(200, gzip.size());
+                gzip.writeTo(exchange.getResponseBody());
+            }
+        });
+
+        var ruta = arrancar(Duration.ofSeconds(2)).calcularRuta(ORIGEN, DESTINOS);
+        assertThat(codificaciones.get()).containsExactly("identity");
+        assertThat(ruta.ordenDestinos()).containsExactly(1, 0);
+        assertThat(ruta.distanciaMetros()).isEqualTo(12500.5);
+        assertThat(ruta.duracionSegundos()).isEqualTo(1430.2);
+        assertThat(ruta.tramos()).hasSize(2);
+
+        var transporteAnterior = transporte(Duration.ofSeconds(2)).mutate()
+                .defaultHeaders(headers -> headers.remove(HttpHeaders.ACCEPT_ENCODING))
+                .build();
+        assertThatThrownBy(() -> new OsrmClient(transporteAnterior).calcularRuta(ORIGEN, DESTINOS))
+                .isInstanceOfSatisfying(ExternalServiceUnavailableException.class, error -> {
+                    assertThat(error.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                    assertThat(error.getCode()).isEqualTo(ErrorCodes.SERVICIO_REMOTO_NO_DISPONIBLE);
+                    assertThat(error).hasRootCauseInstanceOf(ZipException.class);
+                });
+        assertThat(codificaciones.get()).containsExactly("gzip", "deflate");
     }
 
     @ParameterizedTest
@@ -146,13 +193,16 @@ class OsrmTransportTest {
 
     private OsrmClient arrancar(Duration readTimeout) {
         stub.start();
+        return new OsrmClient(transporte(readTimeout));
+    }
+
+    private RestClient transporte(Duration readTimeout) {
         var properties = new OsrmProperties(
                 "http://127.0.0.1:" + stub.getAddress().getPort(),
                 Duration.ofSeconds(2),
                 readTimeout
         );
-        var restClient = new OsrmConfiguration().osrmRestClient(properties);
-        return new OsrmClient(restClient);
+        return new OsrmConfiguration().osrmRestClient(properties);
     }
 
     private void assertIndisponible(OsrmClient cliente) {
