@@ -290,6 +290,8 @@ public class PedidoWriter {
                                                               IntentoFallidoRequestDTO request,
                                                               String claveIdempotencia) {
         validarIntentoFallido(request, claveIdempotencia);
+        request = new IntentoFallidoRequestDTO(request.idEntrega(), request.codParada(), request.motivo().trim(),
+                request.fechaIntento().truncatedTo(ChronoUnit.MICROS));
         Optional<ComandoPedidoAplicado> comandoPrevio = comandoRepository.findByCodParadaAndTipo(
                 request.codParada(), ComandoPedidoAplicado.TIPO_INTENTO_FALLIDO);
         if (comandoPrevio.isPresent() && !representaMismoComando(
@@ -350,6 +352,7 @@ public class PedidoWriter {
         if (request == null || request.idEntrega() == null || request.idEntrega() <= 0
                 || request.codParada() == null || request.codParada() <= 0
                 || request.motivo() == null || request.motivo().isBlank()
+                || request.motivo().trim().length() > 1000
                 || request.fechaIntento() == null) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.SOLICITUD_INVALIDA,
                     "El intento fallido requiere idEntrega, codParada, motivo y fechaIntento válidos.");

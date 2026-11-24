@@ -40,9 +40,18 @@ public class ParadaEstadoController {
     }
 
     @PatchMapping("/{id}/fallo")
-    @PreAuthorize("hasRole('REPARTIDOR')")
+    @PreAuthorize("hasAnyRole('REPARTIDOR', 'OPERADOR_LOGISTICO')")
     @ResponseStatus(HttpStatus.OK)
-    public void registrarFallo(@PathVariable Integer id, @Valid @RequestBody RegistrarFalloParadaRequest request) {
-        paradaEstadoService.registrarFallo(id, request.motivo());
+    @Operation(summary = "Registrar un intento fallido", description = "Persiste la intención, notifica idempotentemente a pedidos-service y confirma la parada tras recibir éxito.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Intento fallido registrado o reintento idempotente"),
+            @ApiResponse(responseCode = "400", description = "El motivo es obligatorio y admite hasta 1000 caracteres"),
+            @ApiResponse(responseCode = "404", description = "Parada o pedido inexistente"),
+            @ApiResponse(responseCode = "409", description = "Estado incompatible con el intento fallido"),
+            @ApiResponse(responseCode = "503", description = "No se pudo confirmar el fallo en pedidos-service")
+    })
+    public ParadaConsultaDTO registrarFallo(@PathVariable Integer id,
+                                            @Valid @RequestBody RegistrarFalloParadaRequest request) {
+        return paradaEstadoService.registrarFallo(id, request.motivo());
     }
 }

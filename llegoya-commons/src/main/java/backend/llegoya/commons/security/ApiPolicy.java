@@ -51,7 +51,7 @@ public final class ApiPolicy {
         entregas("PATCH", "/entregas/{id}/cierre", Access.OPERATOR_OR_DRIVER),
         entregas("PATCH", "/entregas/{id}/inicio", Access.DRIVER),
         entregas("PATCH", "/paradas/{id}/entrega", Access.OPERATOR_OR_DRIVER),
-        entregas("PATCH", "/paradas/{id}/fallo", Access.DRIVER)
+        entregas("PATCH", "/paradas/{id}/fallo", Access.OPERATOR_OR_DRIVER)
     );
 
     private static final List<Operation> DIRECT = List.of(

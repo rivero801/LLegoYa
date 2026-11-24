@@ -25,7 +25,8 @@ Los verbos y recursos de negocio se rigen por la [matriz de T04](MATRIZ_Y_SEGURI
 | `GET /depositos/{idDeposito}` | Operador; en acceso directo, también Pedidos |
 | Alta y listado de entregas | Operador logístico |
 | Detalle, ruta, paradas, detalle de parada y cierre de entrega | Operador o repartidor |
-| Inicio de entrega, confirmación y fallo de parada | Repartidor |
+| Inicio de entrega | Repartidor |
+| Confirmación y fallo de parada; cierre de entrega | Operador logístico o repartidor |
 
 El rol administrativo no concede operaciones de negocio por sí solo. Los controladores futuros deben aplicar estas reglas junto con las comprobaciones de dominio, como la asignación del repartidor a una entrega. En los comandos internos de Pedidos, agregá `@PreAuthorize("hasRole('INTERNAL_SERVICE')")` en los métodos del controlador según T04. El filtro de seguridad ya comprueba además la identidad técnica de Entregas. Las superficies directas técnicas como Actuator, OpenAPI y Swagger quedan bajo denegación por defecto. Gateway devuelve 404 previo a JWT para recursos fuera del catálogo, incluidos estos endpoints y cualquier `GET /pedidos` con clave `ids`.
 
