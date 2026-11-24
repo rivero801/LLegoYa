@@ -12,6 +12,8 @@ import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.commons.exception.ExternalServiceUnavailableException;
 import backend.llegoya.commons.exception.ResourceNotFoundException;
 import backend.llegoya.commons.security.TechnicalHttpClient;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -20,6 +22,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Qualifier;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 import org.springframework.http.HttpStatus;
@@ -49,14 +53,21 @@ public class PedidosClient implements ConsultorPedidos, NotificadorInicioRutaPed
             .build();
 
     private final RestClient restClient;
+    private final CircuitBreaker circuitBreaker;
 
     @org.springframework.beans.factory.annotation.Autowired
-    public PedidosClient(TechnicalHttpClient pedidosTechnicalClient) {
-        this(pedidosTechnicalClient.restClient());
+    public PedidosClient(TechnicalHttpClient pedidosTechnicalClient,
+                         @Qualifier("pedidosServiceCircuitBreaker") CircuitBreaker circuitBreaker) {
+        this(pedidosTechnicalClient.restClient(), circuitBreaker);
     }
 
     public PedidosClient(RestClient restClient) {
+        this(restClient, CircuitBreaker.ofDefaults("pedidos-service-test"));
+    }
+
+    public PedidosClient(RestClient restClient, CircuitBreaker circuitBreaker) {
         this.restClient = restClient;
+        this.circuitBreaker = circuitBreaker;
     }
 
     @Override
@@ -71,23 +82,25 @@ public class PedidosClient implements ConsultorPedidos, NotificadorInicioRutaPed
                 .map(String::valueOf)
                 .collect(Collectors.joining(","));
 
-        final String respuesta;
-        try {
-            respuesta = restClient.get()
-                    .uri(uriBuilder -> uriBuilder.path("/pedidos").queryParam("ids", idsParam).build())
-                    .retrieve()
-                    .onStatus(status -> status.value() != 200, (request, response) -> {
-                        if (response.getStatusCode().value() == 404 && ausenciaConfirmada(response.getBody())) {
-                            throw new ResourceNotFoundException(ErrorCodes.RECURSO_NO_ENCONTRADO,
-                                    "Uno o más pedidos no fueron encontrados en pedidos-service.");
-                        }
-                        throw servicioNoDisponible();
-                    })
-                    .body(String.class);
-        } catch (RestClientException exception) {
-            throw servicioNoDisponible();
-        }
-        return parsearRespuesta(respuesta, pedidosIds);
+        return ejecutarProtegido(() -> {
+            final String respuesta;
+            try {
+                respuesta = restClient.get()
+                        .uri(uriBuilder -> uriBuilder.path("/pedidos").queryParam("ids", idsParam).build())
+                        .retrieve()
+                        .onStatus(status -> status.value() != 200, (request, response) -> {
+                            if (response.getStatusCode().value() == 404 && ausenciaConfirmada(response.getBody())) {
+                                throw new ResourceNotFoundException(ErrorCodes.RECURSO_NO_ENCONTRADO,
+                                        "Uno o más pedidos no fueron encontrados en pedidos-service.");
+                            }
+                            throw servicioNoDisponible();
+                        })
+                        .body(String.class);
+            } catch (RestClientException exception) {
+                throw servicioNoDisponible();
+            }
+            return parsearRespuesta(respuesta, pedidosIds);
+        });
     }
 
     @Override
@@ -97,23 +110,26 @@ public class PedidosClient implements ConsultorPedidos, NotificadorInicioRutaPed
             throw new BadRequestException(ErrorCodes.SOLICITUD_INVALIDA,
                     "El inicio de ruta requiere identificadores positivos de pedido, entrega y parada.");
         }
-        try {
-            restClient.patch()
-                    .uri("/pedidos/{id}/inicio-ruta", nroPedido)
-                    .header("X-Idempotency-Key", "parada-" + codParada + "-inicio-ruta")
-                    .body(new InicioRutaRequestDTO(idEntrega, codParada))
-                    .retrieve()
-                    .onStatus(status -> status.value() == HttpStatus.CONFLICT.value(), (request, response) -> {
-                        throw new BusinessException(HttpStatus.CONFLICT, ErrorCodes.TRANSICION_ESTADO_INVALIDA,
-                                "El pedido " + nroPedido + " no admite iniciar esta ruta.");
-                    })
-                    .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
-                        throw servicioNoDisponible();
-                    })
-                    .toBodilessEntity();
-        } catch (RestClientException exception) {
-            throw new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE, exception);
-        }
+        ejecutarProtegido(() -> {
+            try {
+                restClient.patch()
+                        .uri("/pedidos/{id}/inicio-ruta", nroPedido)
+                        .header("X-Idempotency-Key", "parada-" + codParada + "-inicio-ruta")
+                        .body(new InicioRutaRequestDTO(idEntrega, codParada))
+                        .retrieve()
+                        .onStatus(status -> status.value() == HttpStatus.CONFLICT.value(), (request, response) -> {
+                            throw new BusinessException(HttpStatus.CONFLICT, ErrorCodes.TRANSICION_ESTADO_INVALIDA,
+                                    "El pedido " + nroPedido + " no admite iniciar esta ruta.");
+                        })
+                        .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
+                            throw servicioNoDisponible();
+                        })
+                        .toBodilessEntity();
+            } catch (RestClientException exception) {
+                throw new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE, exception);
+            }
+            return null;
+        });
     }
 
     @Override
@@ -123,27 +139,30 @@ public class PedidosClient implements ConsultorPedidos, NotificadorInicioRutaPed
             throw new BadRequestException(ErrorCodes.SOLICITUD_INVALIDA,
                     "La confirmación de entrega requiere identificadores positivos y fecha de entrega.");
         }
-        try {
-            restClient.patch()
-                    .uri("/pedidos/{id}/entrega", nroPedido)
-                    .header("X-Idempotency-Key", "parada-" + codParada + "-entrega")
-                    .body(new ConfirmarEntregaRequestDTO(idEntrega, codParada, fechaEntrega))
-                    .retrieve()
-                    .onStatus(status -> status.value() == HttpStatus.CONFLICT.value(), (request, response) -> {
-                        throw new BusinessException(HttpStatus.CONFLICT, ErrorCodes.TRANSICION_ESTADO_INVALIDA,
-                                "El pedido " + nroPedido + " no admite confirmar esta entrega.");
-                    })
-                    .onStatus(status -> status.value() == HttpStatus.NOT_FOUND.value(), (request, response) -> {
-                        throw new ResourceNotFoundException(ErrorCodes.RECURSO_NO_ENCONTRADO,
-                                "El pedido " + nroPedido + " no existe en pedidos-service.");
-                    })
-                    .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
-                        throw servicioNoDisponible();
-                    })
-                    .toBodilessEntity();
-        } catch (RestClientException exception) {
-            throw new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE, exception);
-        }
+        ejecutarProtegido(() -> {
+            try {
+                restClient.patch()
+                        .uri("/pedidos/{id}/entrega", nroPedido)
+                        .header("X-Idempotency-Key", "parada-" + codParada + "-entrega")
+                        .body(new ConfirmarEntregaRequestDTO(idEntrega, codParada, fechaEntrega))
+                        .retrieve()
+                        .onStatus(status -> status.value() == HttpStatus.CONFLICT.value(), (request, response) -> {
+                            throw new BusinessException(HttpStatus.CONFLICT, ErrorCodes.TRANSICION_ESTADO_INVALIDA,
+                                    "El pedido " + nroPedido + " no admite confirmar esta entrega.");
+                        })
+                        .onStatus(status -> status.value() == HttpStatus.NOT_FOUND.value(), (request, response) -> {
+                            throw new ResourceNotFoundException(ErrorCodes.RECURSO_NO_ENCONTRADO,
+                                    "El pedido " + nroPedido + " no existe en pedidos-service.");
+                        })
+                        .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
+                            throw servicioNoDisponible();
+                        })
+                        .toBodilessEntity();
+            } catch (RestClientException exception) {
+                throw new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE, exception);
+            }
+            return null;
+        });
     }
 
     @Override
@@ -156,45 +175,55 @@ public class PedidosClient implements ConsultorPedidos, NotificadorInicioRutaPed
                     "El intento fallido requiere identificadores positivos, motivo y fecha válidos.");
         }
         IntentoFallidoRequestDTO requestBody = new IntentoFallidoRequestDTO(idEntrega, codParada, motivo, fechaIntento);
-        for (int intento = 0; ; intento++) {
-            try {
-                restClient.patch()
-                        .uri("/pedidos/{id}/intento-fallido", nroPedido)
-                        .header("X-Idempotency-Key", "parada-" + codParada + "-fallo")
-                        .body(requestBody)
-                        .retrieve()
-                        .onStatus(status -> status.value() == HttpStatus.CONFLICT.value(), (request, response) -> {
-                            throw new BusinessException(HttpStatus.CONFLICT, ErrorCodes.TRANSICION_ESTADO_INVALIDA,
-                                    "El pedido " + nroPedido + " no admite registrar este intento fallido.");
-                        })
-                        .onStatus(status -> status.value() == HttpStatus.NOT_FOUND.value(), (request, response) -> {
-                            throw new ResourceNotFoundException(ErrorCodes.RECURSO_NO_ENCONTRADO,
-                                    "El pedido " + nroPedido + " no existe en pedidos-service.");
-                        })
-                        .onStatus(status -> esFallaTransitoria(status.value()), (request, response) -> {
-                            throw new FallaTransitoriaPedidosException("Respuesta transitoria de pedidos-service.");
-                        })
-                        .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
-                            throw servicioNoDisponible();
-                        })
-                        .body(ResultadoIntentoPedidoDTO.class);
-                return;
-            } catch (FallaTransitoriaPedidosException | ResourceAccessException exception) {
-                if (intento >= REINTENTOS_MS.length) {
-                    throw new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE, exception);
-                }
+        ejecutarProtegido(() -> {
+            for (int intento = 0; ; intento++) {
                 try {
-                    Thread.sleep(REINTENTOS_MS[intento]);
-                } catch (InterruptedException interrupcion) {
-                    Thread.currentThread().interrupt();
-                    throw new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE, interrupcion);
+                    restClient.patch()
+                            .uri("/pedidos/{id}/intento-fallido", nroPedido)
+                            .header("X-Idempotency-Key", "parada-" + codParada + "-fallo")
+                            .body(requestBody)
+                            .retrieve()
+                            .onStatus(status -> status.value() == HttpStatus.CONFLICT.value(), (request, response) -> {
+                                throw new BusinessException(HttpStatus.CONFLICT, ErrorCodes.TRANSICION_ESTADO_INVALIDA,
+                                        "El pedido " + nroPedido + " no admite registrar este intento fallido.");
+                            })
+                            .onStatus(status -> status.value() == HttpStatus.NOT_FOUND.value(), (request, response) -> {
+                                throw new ResourceNotFoundException(ErrorCodes.RECURSO_NO_ENCONTRADO,
+                                        "El pedido " + nroPedido + " no existe en pedidos-service.");
+                            })
+                            .onStatus(status -> esFallaTransitoria(status.value()), (request, response) -> {
+                                throw new FallaTransitoriaPedidosException("Respuesta transitoria de pedidos-service.");
+                            })
+                            .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
+                                throw servicioNoDisponible();
+                            })
+                            .body(ResultadoIntentoPedidoDTO.class);
+                    return null;
+                } catch (FallaTransitoriaPedidosException | ResourceAccessException exception) {
+                    if (intento >= REINTENTOS_MS.length) {
+                        throw new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE, exception);
+                    }
+                    try {
+                        Thread.sleep(REINTENTOS_MS[intento]);
+                    } catch (InterruptedException interrupcion) {
+                        Thread.currentThread().interrupt();
+                        throw new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE, interrupcion);
+                    }
                 }
             }
-        }
+        });
     }
 
     private boolean esFallaTransitoria(int status) {
         return status == 502 || status == 503 || status == 504;
+    }
+
+    private <T> T ejecutarProtegido(Supplier<T> llamada) {
+        try {
+            return circuitBreaker.executeSupplier(llamada);
+        } catch (CallNotPermittedException exception) {
+            throw new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE, exception);
+        }
     }
 
     private static class FallaTransitoriaPedidosException extends RestClientException {

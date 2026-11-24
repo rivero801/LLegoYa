@@ -21,7 +21,10 @@ import backend.llegoya.commons.exception.BusinessException;
 import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.commons.exception.ExternalServiceUnavailableException;
 import backend.llegoya.commons.exception.ResourceNotFoundException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import java.io.IOException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.stream.Stream;
@@ -51,13 +54,15 @@ class PedidosClientTest {
             """;
 
     private MockRestServiceServer server;
+    private RestClient restClient;
     private PedidosClient client;
 
     @BeforeEach
     void setUp() {
         var builder = RestClient.builder().baseUrl("http://pedidos-service.test");
         server = MockRestServiceServer.bindTo(builder).build();
-        client = new PedidosClient(builder.build());
+        restClient = builder.build();
+        client = new PedidosClient(restClient);
     }
 
     @Test
@@ -252,6 +257,29 @@ class PedidosClientTest {
                 "domicilio cerrado", Instant.parse("2026-11-23T13:45:00Z")))
                 .isInstanceOf(ExternalServiceUnavailableException.class);
 
+        server.verify();
+    }
+
+    @Test
+    void abreCircuitoTrasFallasYRechazaSolicitudesSinLlamarAlServicio() {
+        var circuitBreaker = CircuitBreaker.of("pedidos-service-test",
+                CircuitBreakerConfig.custom()
+                        .slidingWindowSize(2)
+                        .minimumNumberOfCalls(2)
+                        .failureRateThreshold(50)
+                        .waitDurationInOpenState(Duration.ofMinutes(1))
+                        .build());
+        client = new PedidosClient(restClient, circuitBreaker);
+        server.expect(ExpectedCount.times(2), requestTo("http://pedidos-service.test/pedidos/101/intento-fallido"))
+                .andRespond(withServerError());
+
+        for (int llamada = 0; llamada < 3; llamada++) {
+            assertThatThrownBy(() -> client.registrarIntentoFallido(101, 70, 501,
+                    "domicilio cerrado", Instant.parse("2026-11-23T13:45:00Z")))
+                    .isInstanceOf(ExternalServiceUnavailableException.class);
+        }
+
+        assertThat(circuitBreaker.getState()).isEqualTo(CircuitBreaker.State.OPEN);
         server.verify();
     }
 
