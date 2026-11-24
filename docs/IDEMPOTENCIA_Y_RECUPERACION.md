@@ -6,7 +6,9 @@ Entregas coordina transiciones que también actualizan Pedidos mediante HTTP. No
 
 Pedidos registra las operaciones internas aplicadas en `pedidos.comando_aplicado`. La fila conserva tipo, pedido, entrega, parada, clave idempotente, payload relevante y resultado. Los cambios del pedido, su historial y el registro del comando se aplican juntos en una transacción local. Una repetición con la misma clave y contenido reconoce el comando previo y devuelve el estado/contador vigentes; una repetición incompatible se rechaza como conflicto.
 
-Entregas conserva en `entregas.parada` el motivo y la fecha de intento cuando recibe un fallo. Persiste esa intención antes de invocar Pedidos y la reutiliza ante un reintento de la misma operación. No existe una tabla de outbox/comandos pendientes en Entregas ni un proceso en segundo plano que recupere automáticamente operaciones tras reinicio.
+Para los intentos fallidos, Entregas guarda primero la intención local en `entregas.parada` y crea una fila durable en `entregas.intento_fallido_pendiente` antes de llamar a Pedidos. La fila conserva la clave idempotente y el payload original para que un reenvío, incluso tras reiniciar el proceso, repita el mismo comando.
+
+`cod_parada` y `clave_idempotencia` son únicos en la tabla pendiente: se admite una sola operación durable por parada. Los reintentos de esa operación reutilizan la fila, la clave y el payload; una nueva parada representa un intento de negocio distinto.
 
 ## Claves y resultados
 
@@ -20,7 +22,7 @@ Entregas envía estos comandos directos a Pedidos, fuera del API Gateway:
 
 Las claves son específicas de una parada y una acción. Pedidos deduplica un reenvío cuando recibe la misma clave y el mismo payload; el resultado no se puede tratar como idempotente si cambian datos que forman parte del comando.
 
-El fallo de una parada usa un envío inicial y hasta dos reintentos inmediatos con esperas de 300 ms y 600 ms. Si Pedidos no confirma el resultado, Entregas responde con indisponibilidad y la parada continúa `PENDIENTE` con su intención de fallo guardada. No hay reintento diferido automático: quien llama debe volver a solicitar la operación. Un motivo distinto para una intención ya registrada no sustituye el payload original.
+El intento fallido se persiste antes del envío remoto. Si Pedidos no responde o se pierde la respuesta, el endpoint devuelve `503` y la operación queda recuperable; el worker programado vuelve a reclamarla usando backoff y lease. Un motivo distinto no reemplaza el payload guardado. El ledger idempotente de Pedidos evita que el reenvío incremente otra vez el contador.
 
 ## Flujo y consistencia
 

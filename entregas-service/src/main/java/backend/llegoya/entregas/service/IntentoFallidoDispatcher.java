@@ -47,7 +47,7 @@ public class IntentoFallidoDispatcher {
                     backend.llegoya.commons.exception.ErrorCodes.TRANSICION_ESTADO_INVALIDA,
                     "El comando de fallo quedó rechazado: " + reclamada.getUltimoError());
         }
-        return enviar(reclamada, true);
+        return enviarSolicitado(reclamada);
     }
 
     @Scheduled(fixedDelayString = "${llegoya.t35.retry-delay:15000}")
@@ -55,35 +55,48 @@ public class IntentoFallidoDispatcher {
         List<IntentoFallidoPendiente> pendientes = store.reclamarRecuperables(25);
         for (IntentoFallidoPendiente pendiente : pendientes) {
             try {
-                enviar(pendiente, false);
+                enviarEnSegundoPlano(pendiente);
             } catch (RuntimeException ignored) {
                 // El estado ya se persistió para reintento o quedó terminal; una operación no bloquea las demás.
             }
         }
     }
 
-    private ParadaConsultaDTO enviar(IntentoFallidoPendiente op, boolean propagar) {
+    private ParadaConsultaDTO enviarSolicitado(IntentoFallidoPendiente op) {
         try {
-            IntentoFallidoRequestDTO request = JSON.readValue(op.getPayload(), IntentoFallidoRequestDTO.class);
-            pedidos.registrarIntentoFallido(op.getNroPedido(), op.getIdEntrega(), op.getCodParada(),
-                    request.motivo(), request.fechaIntento(), op.getClaveIdempotencia());
-            ParadaConsultaDTO respuesta = paradas.confirmar(preparacion(op));
-            store.completar(op.getId());
-            return respuesta;
+            return enviar(op);
         } catch (ExternalServiceUnavailableException error) {
             store.reintentar(op.getId(), error);
-            if (propagar) throw error;
-            return null;
+            throw error;
         } catch (BusinessException error) {
             store.fallar(op.getId(), error);
-            if (propagar) throw error;
-            return null;
+            throw error;
         } catch (RuntimeException error) {
             store.reintentar(op.getId(), error);
-            if (propagar) throw new ExternalServiceUnavailableException(
+            throw new ExternalServiceUnavailableException(
                     "No se pudo confirmar el intento; se conservará para reintento.", error);
-            return null;
         }
+    }
+
+    private void enviarEnSegundoPlano(IntentoFallidoPendiente op) {
+        try {
+            enviar(op);
+        } catch (ExternalServiceUnavailableException error) {
+            store.reintentar(op.getId(), error);
+        } catch (BusinessException error) {
+            store.fallar(op.getId(), error);
+        } catch (RuntimeException error) {
+            store.reintentar(op.getId(), error);
+        }
+    }
+
+    private ParadaConsultaDTO enviar(IntentoFallidoPendiente op) {
+        IntentoFallidoRequestDTO request = JSON.readValue(op.getPayload(), IntentoFallidoRequestDTO.class);
+        pedidos.registrarIntentoFallido(op.getNroPedido(), op.getIdEntrega(), op.getCodParada(),
+                request.motivo(), request.fechaIntento(), op.getClaveIdempotencia());
+        ParadaConsultaDTO respuesta = paradas.confirmar(preparacion(op));
+        store.completar(op.getId());
+        return respuesta;
     }
 
     private static ParadaFalloTransaccionalService.Preparacion preparacion(IntentoFallidoPendiente op) {

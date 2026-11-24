@@ -26,6 +26,7 @@ public class IntentoFallidoPendiente {
     @Version
     private Long version;
 
+    /** Una operación durable por parada; los reenvíos reutilizan esa fila y su clave idempotente. */
     @Column(name = "cod_parada", nullable = false, unique = true)
     private Integer codParada;
 

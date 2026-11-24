@@ -354,10 +354,11 @@ Todos los comandos `PATCH` internos incluyen:
 
 ### 3.3. Resolución de Parada (`PATCH /paradas/{id}/entrega` o `/fallo`)
 1. `entregas-service` verifica `PARADA == PENDIENTE` y `ENTREGA == EN_CURSO` (y, para el fallo, motivo normalizado de hasta 1000 caracteres).
-2. Para `/fallo`, persiste en una transacción breve el motivo y `fechaIntento` originales. Libera la transacción antes de invocar Pedidos. Los reintentos usan la misma clave, motivo y fecha.
-3. Invoca `PATCH /pedidos/{id}/entrega` o `PATCH /pedidos/{id}/intento-fallido` (`X-Idempotency-Key: parada-{codParada}-fallo` para el fallo).
-4. **Solo tras recibir `2xx`**, actualiza localmente `PARADA -> ENTREGADA` (o `FALLIDA`) en otra transacción. Si Pedidos falla o vence el timeout, la parada permanece `PENDIENTE` con la intención original persistida y devuelve `503`.
-5. Un reintento ya confirmado con el mismo motivo devuelve `200` sin invocar Pedidos otra vez; un motivo distinto para una operación ya iniciada o confirmada devuelve `409`.
+2. Para `/fallo`, persiste la intención original y una fila en `entregas.intento_fallido_pendiente` antes de invocar Pedidos. La fila contiene el payload y la clave `parada-{codParada}-fallo`; hay una única operación durable por parada (`cod_parada` y clave tienen restricciones únicas).
+3. Invoca `PATCH /pedidos/{id}/entrega` o `PATCH /pedidos/{id}/intento-fallido`. Los reenvíos T35 reutilizan la misma clave y el mismo payload; no regeneran la fecha ni el motivo.
+4. Solo tras recibir `2xx`, actualiza localmente `PARADA -> ENTREGADA` (o `FALLIDA`) y marca el comando durable como `COMPLETED`. Si Pedidos no responde, la parada queda `PENDIENTE`, el comando se agenda para reintento y la solicitud recibe `503`.
+5. El worker programado reclama comandos vencidos con lease, aplica backoff y reenvía el comando. La idempotencia de Pedidos impide duplicar el efecto si la respuesta anterior se perdió. Los errores de negocio definitivos quedan `FAILED`; una operación `PROCESSING` se recupera cuando vence su lease.
+6. Para una operación ya confirmada, repetir la solicitud con el mismo contenido devuelve el estado vigente sin volver a incrementar el contador; un contenido distinto para la misma parada se rechaza con `409`.
 
 ---
 
@@ -367,5 +368,5 @@ Todos los comandos `PATCH` internos incluyen:
 | :--- | :--- |
 | **`pedidos-service` no responde al planificar (`POST /entregas`)** | Timeouts acotados (`connectTimeout = 2s`, `readTimeout = 5s`). No se persiste ninguna entrega ni parada; retorna `503 Service Unavailable`. |
 | **Falla parcial al iniciar recorrido (`PATCH /entregas/{id}/inicio`)** | Si falla la llamada en el segundo pedido, `entregas-service` mantiene `ENTREGA` en `PLANIFICADO` y `VEHICULO` en `DISPONIBLE`. Al reintentar el inicio, el primer pedido responde `200 OK` por idempotencia y se completa el segundo. |
-| **Corte de red al resolver parada (`PATCH /paradas/{id}/...`)** | `entregas-service` ejecuta hasta **2 reintentos** con backoff corto (`300 ms`, `600 ms`) usando la misma clave `codParada`. Si persiste el fallo, la parada queda en `PENDIENTE` y devuelve `503 Service Unavailable` al repartidor. Si `pedidos-service` ya había procesado el intento antes del corte, el reintento posterior es idempotente y no duplica `cant_Intentos_Fallidos`. |
+| **Corte de red al resolver una parada** | Para `/fallo`, `entregas-service` conserva el comando en `intento_fallido_pendiente`, responde `503` y lo reintenta en segundo plano con la misma clave y payload. Pedidos deduplica el efecto y no duplica `cant_Intentos_Fallidos`. Para los demás comandos, aplican las limitaciones descritas en [Idempotencia y manejo de resultados inciertos](IDEMPOTENCIA_Y_RECUPERACION.md). |
 | **Planificación concurrente del mismo pedido o vehículo** | La planificación perdedora se revierte y devuelve HTTP 409 con `PEDIDO_YA_COMPROMETIDO` o `VEHICULO_NO_DISPONIBLE`. |
