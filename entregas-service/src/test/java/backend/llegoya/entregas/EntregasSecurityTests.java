@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Map;
 import backend.llegoya.commons.filter.CorrelationIdFilter;
 import backend.llegoya.commons.util.CorrelationIdContext;
+import backend.llegoya.entregas.controller.ParadaEstadoController;
+import backend.llegoya.entregas.service.ParadaEstadoService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -21,6 +23,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -49,11 +52,12 @@ class EntregasSecurityTests {
     @Autowired WebApplicationContext context;
     @Autowired CorrelationIdFilter correlationFilter;
     @MockitoBean JwtDecoder decoder;
+    @MockitoBean ParadaEstadoService paradaEstadoService;
     private MockMvc mvc;
 
     @Configuration(proxyBeanMethods = false)
     @EnableAutoConfiguration
-    @Import({ServiceSecurity.class, TestEndpoints.class})
+    @Import({ServiceSecurity.class, TestEndpoints.class, ParadaEstadoController.class})
     static class SecurityTestApplication {
     }
 
@@ -105,8 +109,8 @@ class EntregasSecurityTests {
         "GET, /paradas/501, OPERATOR_OR_DRIVER",
         "PATCH, /entregas/70/cierre, OPERATOR_OR_DRIVER",
         "PATCH, /entregas/70/inicio, DRIVER",
-        "PATCH, /paradas/501/entrega, DRIVER",
-        "PATCH, /paradas/501/fallo, DRIVER"
+        "PATCH, /paradas/501/entrega, OPERATOR_OR_DRIVER",
+        "PATCH, /paradas/501/fallo, OPERATOR_OR_DRIVER"
     })
     void appliesDirectMatrix(String method, String path, String access) throws Exception {
         assertAccess(method, path, null, access.equals("PUBLIC") ? 204 : 401);
@@ -135,7 +139,8 @@ class EntregasSecurityTests {
                 .andExpect(jsonPath("$.code").value("ACCESO_DENEGADO"));
         assertThat(CorrelationIdContext.getCurrent()).isNull();
         assertAccess("GET", "/actuator/health", "operator", 403);
-        assertAccess("GET", "/v3/api-docs", "operator", 403);
+        mvc.perform(request(HttpMethod.GET, "/v3/api-docs"))
+                .andExpect(status().is2xxSuccessful());
     }
 
     @Test
@@ -156,7 +161,13 @@ class EntregasSecurityTests {
         if (token != null) {
             request.header("Authorization", "Bearer " + token);
         }
-        mvc.perform(request).andExpect(status().is(expected));
+        var requestBuilder = request;
+        if ("PATCH".equals(method) && path.endsWith("/fallo")) {
+            requestBuilder.contentType(MediaType.APPLICATION_JSON).content("{\"motivo\":\"domicilio cerrado\"}");
+        }
+        int statusEsperado = expected == 204
+                && (path.endsWith("/fallo") || path.endsWith("/entrega")) ? 200 : expected;
+        mvc.perform(requestBuilder).andExpect(status().is(statusEsperado));
     }
 
     @RestController

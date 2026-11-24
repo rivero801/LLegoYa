@@ -12,6 +12,18 @@ spring:
             connect-timeout: 1000
             response-timeout: 5s
           routes:
+            - id: pedidos-openapi
+              uri: ${llegoya.gateway.pedidos-base-url}
+              predicates:
+                - Path=/openapi/pedidos
+              filters:
+                - SetPath=/v3/api-docs
+            - id: entregas-openapi
+              uri: ${llegoya.gateway.entregas-base-url}
+              predicates:
+                - Path=/openapi/entregas
+              filters:
+                - SetPath=/v3/api-docs
             - id: pedidos-listado
               uri: ${llegoya.gateway.pedidos-base-url}
               predicates:
@@ -107,8 +119,18 @@ spring:
                     matchTrailingSlash: false
 
 server:
-  address: 127.0.0.1
-  port: 8080
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  port: ${SERVER_PORT:8080}
+
+springdoc:
+  swagger-ui:
+    urls:
+      - name: Pedidos
+        url: /openapi/pedidos
+      - name: Entregas
+        url: /openapi/entregas
+    urls-primary-name: Pedidos
+    disable-swagger-default-url: true
 
 llegoya:
   gateway:

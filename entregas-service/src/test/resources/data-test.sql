@@ -1,0 +1,11 @@
+INSERT INTO estado (nombre, ambito) VALUES
+    ('DISPONIBLE', 'VEHICULO'),
+    ('EN_VIAJE', 'VEHICULO'),
+    ('EN_MANTENIMIENTO', 'VEHICULO'),
+    ('DE_BAJA', 'VEHICULO'),
+    ('PLANIFICADO', 'ENTREGA'),
+    ('EN_CURSO', 'ENTREGA'),
+    ('FINALIZADO', 'ENTREGA'),
+    ('PENDIENTE', 'PARADA'),
+    ('ENTREGADA', 'PARADA'),
+    ('FALLIDA', 'PARADA');

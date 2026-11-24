@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.queryParam;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withBadRequest;
@@ -19,7 +21,11 @@ import backend.llegoya.commons.exception.BusinessException;
 import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.commons.exception.ExternalServiceUnavailableException;
 import backend.llegoya.commons.exception.ResourceNotFoundException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import java.io.IOException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +38,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.client.ExpectedCount;
 import org.springframework.web.client.RestClient;
 
 class PedidosClientTest {
@@ -47,13 +54,15 @@ class PedidosClientTest {
             """;
 
     private MockRestServiceServer server;
+    private RestClient restClient;
     private PedidosClient client;
 
     @BeforeEach
     void setUp() {
         var builder = RestClient.builder().baseUrl("http://pedidos-service.test");
         server = MockRestServiceServer.bindTo(builder).build();
-        client = new PedidosClient(builder.build());
+        restClient = builder.build();
+        client = new PedidosClient(restClient);
     }
 
     @Test
@@ -108,6 +117,169 @@ class PedidosClientTest {
         assertThat(pedidos.get(0).estado()).isEqualTo("PENDIENTE");
         assertThat(pedidos.get(1).nroPedido()).isEqualTo(102);
         assertThat(pedidos.get(1).peso()).isEqualTo(8.0);
+        server.verify();
+    }
+
+    @Test
+    void notificaInicioDeRutaConPayloadYClaveIdempotente() {
+        server.expect(requestTo("http://pedidos-service.test/pedidos/101/inicio-ruta"))
+                .andExpect(method(HttpMethod.PATCH))
+                .andExpect(header("X-Idempotency-Key", "parada-501-inicio-ruta"))
+                .andExpect(content().json("{\"idEntrega\":70,\"codParada\":501}"))
+                .andRespond(withSuccess());
+
+        client.iniciarRuta(101, 70, 501);
+
+        server.verify();
+    }
+
+    @Test
+    void mapeaConflictoDePedidoComoTransicionInvalida() {
+        server.expect(requestTo("http://pedidos-service.test/pedidos/101/inicio-ruta"))
+                .andExpect(method(HttpMethod.PATCH))
+                .andRespond(withStatus(HttpStatus.CONFLICT));
+
+        assertThatThrownBy(() -> client.iniciarRuta(101, 70, 501))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getStatus())
+                .isEqualTo(HttpStatus.CONFLICT);
+        server.verify();
+    }
+
+    @Test
+    void confirmaEntregaConPayloadYClaveIdempotente() {
+        Instant fecha = Instant.parse("2026-11-23T13:45:00Z");
+        server.expect(requestTo("http://pedidos-service.test/pedidos/101/entrega"))
+                .andExpect(method(HttpMethod.PATCH))
+                .andExpect(header("X-Idempotency-Key", "parada-501-entrega"))
+                .andExpect(content().json("""
+                        {"idEntrega":70,"codParada":501,"fechaEntrega":"2026-11-23T13:45:00Z"}
+                        """))
+                .andRespond(withSuccess());
+
+        client.confirmarEntrega(101, 70, 501, fecha);
+
+        server.verify();
+    }
+
+    @Test
+    void mapeaConflictoDeEntregaComoTransicionInvalida() {
+        server.expect(requestTo("http://pedidos-service.test/pedidos/101/entrega"))
+                .andExpect(method(HttpMethod.PATCH))
+                .andRespond(withStatus(HttpStatus.CONFLICT));
+
+        assertThatThrownBy(() -> client.confirmarEntrega(101, 70, 501, Instant.now()))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getStatus())
+                .isEqualTo(HttpStatus.CONFLICT);
+        server.verify();
+    }
+
+    @Test
+    void mapeaPedidoRemotoInexistenteComo404() {
+        server.expect(requestTo("http://pedidos-service.test/pedidos/101/entrega"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        assertThatThrownBy(() -> client.confirmarEntrega(101, 70, 501, Instant.now()))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .extracting(error -> ((BusinessException) error).getStatus())
+                .isEqualTo(HttpStatus.NOT_FOUND);
+        server.verify();
+    }
+
+    @Test
+    void mapeaFalloRemotoAlConfirmarComo503() {
+        server.expect(requestTo("http://pedidos-service.test/pedidos/101/entrega"))
+                .andRespond(withServerError());
+
+        assertThatThrownBy(() -> client.confirmarEntrega(101, 70, 501, Instant.now()))
+                .isInstanceOf(ExternalServiceUnavailableException.class)
+                .extracting(error -> ((BusinessException) error).getStatus())
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        server.verify();
+    }
+
+    @Test
+    void notificaIntentoFallidoConMotivoFechaYClaveIdempotente() {
+        Instant fecha = Instant.parse("2026-11-23T13:45:00Z");
+        server.expect(requestTo("http://pedidos-service.test/pedidos/101/intento-fallido"))
+                .andExpect(method(HttpMethod.PATCH))
+                .andExpect(header("X-Idempotency-Key", "parada-501-fallo"))
+                .andExpect(content().json("""
+                        {"idEntrega":70,"codParada":501,"motivo":"domicilio cerrado","fechaIntento":"2026-11-23T13:45:00Z"}
+                        """))
+                .andRespond(withSuccess("""
+                        {"nroPedido":101,"estado":"PENDIENTE","cantIntentosFallidos":1}
+                        """, MediaType.APPLICATION_JSON));
+
+        client.registrarIntentoFallido(101, 70, 501, "domicilio cerrado", fecha);
+
+        server.verify();
+    }
+
+    @Test
+    void mapeaConflictoDeIntentoFallidoComo409() {
+        server.expect(requestTo("http://pedidos-service.test/pedidos/101/intento-fallido"))
+                .andRespond(withStatus(HttpStatus.CONFLICT));
+
+        assertThatThrownBy(() -> client.registrarIntentoFallido(101, 70, 501,
+                "domicilio cerrado", Instant.now()))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getStatus())
+                .isEqualTo(HttpStatus.CONFLICT);
+        server.verify();
+    }
+
+    @Test
+    void retryTransitorioReutilizaLaMismaClaveYPayloadHastaTercerIntento() {
+        server.expect(ExpectedCount.times(3), requestTo("http://pedidos-service.test/pedidos/101/intento-fallido"))
+                .andExpect(method(HttpMethod.PATCH))
+                .andExpect(header("X-Idempotency-Key", "parada-501-fallo"))
+                .andExpect(content().json("""
+                        {"idEntrega":70,"codParada":501,"motivo":"domicilio cerrado","fechaIntento":"2026-11-23T13:45:00Z"}
+                        """))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+
+        assertThatThrownBy(() -> client.registrarIntentoFallido(101, 70, 501,
+                "domicilio cerrado", Instant.parse("2026-11-23T13:45:00Z")))
+                .isInstanceOf(ExternalServiceUnavailableException.class)
+                .extracting(error -> ((BusinessException) error).getStatus())
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        server.verify();
+    }
+
+    @Test
+    void error500NoSeReintenta() {
+        server.expect(ExpectedCount.once(), requestTo("http://pedidos-service.test/pedidos/101/intento-fallido"))
+                .andRespond(withServerError());
+
+        assertThatThrownBy(() -> client.registrarIntentoFallido(101, 70, 501,
+                "domicilio cerrado", Instant.parse("2026-11-23T13:45:00Z")))
+                .isInstanceOf(ExternalServiceUnavailableException.class);
+
+        server.verify();
+    }
+
+    @Test
+    void abreCircuitoTrasFallasYRechazaSolicitudesSinLlamarAlServicio() {
+        var circuitBreaker = CircuitBreaker.of("pedidos-service-test",
+                CircuitBreakerConfig.custom()
+                        .slidingWindowSize(2)
+                        .minimumNumberOfCalls(2)
+                        .failureRateThreshold(50)
+                        .waitDurationInOpenState(Duration.ofMinutes(1))
+                        .build());
+        client = new PedidosClient(restClient, circuitBreaker);
+        server.expect(ExpectedCount.times(2), requestTo("http://pedidos-service.test/pedidos/101/intento-fallido"))
+                .andRespond(withServerError());
+
+        for (int llamada = 0; llamada < 3; llamada++) {
+            assertThatThrownBy(() -> client.registrarIntentoFallido(101, 70, 501,
+                    "domicilio cerrado", Instant.parse("2026-11-23T13:45:00Z")))
+                    .isInstanceOf(ExternalServiceUnavailableException.class);
+        }
+
+        assertThat(circuitBreaker.getState()).isEqualTo(CircuitBreaker.State.OPEN);
         server.verify();
     }
 

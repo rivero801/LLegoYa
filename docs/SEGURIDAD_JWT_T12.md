@@ -25,9 +25,10 @@ Los verbos y recursos de negocio se rigen por la [matriz de T04](MATRIZ_Y_SEGURI
 | `GET /depositos/{idDeposito}` | Operador; en acceso directo, también Pedidos |
 | Alta y listado de entregas | Operador logístico |
 | Detalle, ruta, paradas, detalle de parada y cierre de entrega | Operador o repartidor |
-| Inicio de entrega, confirmación y fallo de parada | Repartidor |
+| Inicio de entrega | Repartidor |
+| Confirmación y fallo de parada; cierre de entrega | Operador logístico o repartidor |
 
-El rol administrativo no concede operaciones de negocio por sí solo. Los controladores futuros deben aplicar estas reglas junto con las comprobaciones de dominio, como la asignación del repartidor a una entrega. En los comandos internos de Pedidos, agregá `@PreAuthorize("hasRole('INTERNAL_SERVICE')")` en los métodos del controlador según T04. El filtro de seguridad ya comprueba además la identidad técnica de Entregas. Las superficies directas técnicas como Actuator, OpenAPI y Swagger quedan bajo denegación por defecto. Gateway devuelve 404 previo a JWT para recursos fuera del catálogo, incluidos estos endpoints y cualquier `GET /pedidos` con clave `ids`.
+El rol administrativo no concede operaciones de negocio por sí solo. La autorización actual comprueba los roles por operación; no existe una asociación de una entrega con un repartidor individual ni una comprobación de asignación a nivel de recurso. Los comandos internos de Pedidos exigen `INTERNAL_SERVICE`, y el filtro también comprueba la identidad técnica permitida. Las superficies directas técnicas como Actuator, OpenAPI y Swagger quedan bajo denegación por defecto. Gateway devuelve 404 previo a JWT para recursos fuera del catálogo, incluidos estos endpoints y cualquier `GET /pedidos` con clave `ids`.
 
 ## Configuración
 
@@ -58,12 +59,12 @@ curl.exe -i -H "Authorization: Bearer $operatorAccessToken" http://127.0.0.1:808
 curl.exe -i "http://127.0.0.1:8080/pedidos?ids=1"
 ```
 
-Los casos producen 401, 403, reenvío autorizado y 404, respectivamente. Esta rama incluye controladores de prueba para comprobar el acceso directo mientras las implementaciones de negocio están pendientes. La cabecera de correlación y el cuerpo coinciden en errores de seguridad. El contexto reactivo se propaga por solicitud y Servlet conserva su filtro MDC. El código de seguimiento se oculta en el path de error.
+Los casos producen 401, 403, reenvío autorizado y 404, respectivamente. Los controladores de negocio están implementados en Pedidos y Entregas. La cabecera de correlación y el cuerpo coinciden en errores de seguridad. El contexto reactivo se propaga por solicitud y Servlet conserva su filtro MDC. El código de seguimiento se oculta en el path de error.
 
 El reactor ejecuta las pruebas de matriz Servlet, routing Gateway, JWT con firma real y OAuth2 Client con un servidor de prueba. Para repetir la prueba con un Keycloak descartable, configurá `LLEGOYA_OIDC_ISSUER`, los dos secretos técnicos, `T12_REAL_FUNCTIONAL_TOKEN` y `T12_REAL_ID_TOKEN` del mismo login de operador. Ejecutá `./mvnw.cmd -pl llegoya-commons '-Dtest=KeycloakJwtIT#validatesRealFunctionalAndTechnicalTokensAndSeparatesBothDirections' test`. Los tokens de esa prueba son efímeros. Para comprobar la renovación con Keycloak en una instancia descartable, ajustá temporalmente el **Access Token Lifespan** de `llegoya-interno` a un valor menor que la ventana de renovación predeterminada de Spring Security (60 segundos). Ejecutá la misma orden con `'-Dtest=KeycloakJwtIT#renewsRealTokenAsItApproachesExpiry'` y restaurá el valor después. Este ajuste es solo para la prueba.
 
-## Coordinación con T36
+## Despliegue local
 
-Revisar con el equipo las dos identidades técnicas bajo una audiencia común y el filtro por `azp` en el receptor. T36 debe fijar hostname canónico, TLS, DNS interno, redes privadas, gestión y rotación de secretos, orígenes frontend autorizados y exposición operativa autenticada. Los equipos responsables de los controladores deben implementar autorización sobre recursos y las restricciones de estados e idempotencia de T04.
+El Compose raíz publica el Gateway en `8080`; Pedidos y Entregas solo son accesibles desde la red privada de Compose. Keycloak y PostgreSQL se publican en loopback para administración local. Los valores de issuer, URLs técnicas y secretos de `.env.example` son exclusivamente de desarrollo; un despliegue fuera de ese entorno debe proporcionar sus propios nombres de host, HTTPS, orígenes CORS y gestión de secretos.
 
 [Spring Security Resource Server](https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html) · [Spring Security OAuth2 Client](https://docs.spring.io/spring-security/reference/servlet/oauth2/client/index.html) · [Keycloak Server Administration](https://www.keycloak.org/docs/latest/server_admin/).

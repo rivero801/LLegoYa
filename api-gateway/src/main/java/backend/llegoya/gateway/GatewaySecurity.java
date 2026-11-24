@@ -35,6 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
 @EnableConfigurationProperties(JwtPolicy.class)
 class GatewaySecurity {
     private static final String OPERATION = GatewaySecurity.class.getName() + ".operation";
+    private static final String DOCUMENTATION = GatewaySecurity.class.getName() + ".documentation";
 
     @Bean
     @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -50,6 +51,10 @@ class GatewaySecurity {
                 updated.getResponse().getHeaders().set(header, correlation);
                 return Mono.empty();
             });
+            if (isDocumentationRequest(request.getMethod().name(), request.getPath().pathWithinApplication().value())) {
+                updated.getAttributes().put(DOCUMENTATION, true);
+                return chain.filter(updated).contextWrite(context -> context.put(header, correlation));
+            }
             var operation = ApiPolicy.external(request.getMethod().name(), request.getPath().pathWithinApplication(),
                     request.getQueryParams().containsKey("ids"));
             if (operation.isEmpty()) {
@@ -89,7 +94,8 @@ class GatewaySecurity {
                 .authorizeExchange(rules -> rules.anyExchange().access((authentication, context) -> {
                     ApiPolicy.Operation operation = context.getExchange().getAttribute(OPERATION);
                     if (operation == null) {
-                        return Mono.just(new AuthorizationDecision(false));
+                        return Mono.just(new AuthorizationDecision(
+                                Boolean.TRUE.equals(context.getExchange().getAttribute(DOCUMENTATION))));
                     }
                     return authentication.map(principal -> ApiPolicy.permits(operation.access(), principal, policy))
                             .defaultIfEmpty(operation.access() == ApiPolicy.Access.PUBLIC)
@@ -106,6 +112,15 @@ class GatewaySecurity {
                         .jwt(jwt -> jwt.jwtDecoder(decoder)
                                 .jwtAuthenticationConverter(new ReactiveJwtAuthenticationConverterAdapter(converter))))
                 .build();
+    }
+
+    private static boolean isDocumentationRequest(String method, String path) {
+        if (!"GET".equals(method)) {
+            return false;
+        }
+        return path.equals("/swagger-ui.html") || path.startsWith("/swagger-ui/")
+                || path.startsWith("/webjars/") || path.equals("/v3/api-docs/swagger-config")
+                || path.equals("/openapi/pedidos") || path.equals("/openapi/entregas");
     }
 
     private static Mono<Void> writeError(JsonMapper mapper, ServerWebExchange exchange,

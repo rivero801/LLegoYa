@@ -1,6 +1,6 @@
 # PostgreSQL local para LlegoYa
 
-T08 prepara `llegoya_db` en PostgreSQL 17.12 con un esquema por servicio. El contenedor se publica solo en `127.0.0.1:5432`. Pedidos y Entregas pueden arrancar por separado. Las tablas de dominio y las entidades JPA se agregarán en T13 y T14.
+PostgreSQL 17.12 aloja la base `llegoya_db` con los esquemas `pedidos` y `entregas`. Cada servicio administra sus propias tablas y no obtiene permisos sobre el esquema ajeno. En el Compose raíz ambos esquemas comparten un contenedor PostgreSQL; este Compose aislado publica PostgreSQL solo en `127.0.0.1:5432`.
 
 ## Preparar y levantar PostgreSQL
 
@@ -23,7 +23,7 @@ La imagen oficial usa `POSTGRES_DB` para crear `llegoya_db`. En un volumen vací
 | `pedidos` | `pedidos_app` | `pedidos_migrator` |
 | `entregas` | `entregas_app` | `entregas_migrator` |
 
-Los migradores poseen únicamente su esquema. Las aplicaciones reciben acceso a su esquema, CRUD en las tablas futuras de su migrador y `USAGE` en sus secuencias. Los roles de servicio carecen de acceso al otro esquema, de DDL en `public` y de privilegios de escritura sobre Flyway. Evitá compartir el usuario `postgres` con las aplicaciones y usar `docker compose config` sin `--quiet` con credenciales reales. Quien administra Docker en el equipo puede inspeccionar el entorno del contenedor.
+Los migradores poseen únicamente su esquema. Las aplicaciones reciben acceso a sus tablas y secuencias; los roles de servicio carecen de acceso al otro esquema, de DDL en `public` y de privilegios de escritura sobre Flyway. Evitá compartir el usuario `postgres` con las aplicaciones y usar `docker compose config` sin `--quiet` con credenciales reales. Quien administra Docker en el equipo puede inspeccionar el entorno del contenedor.
 
 ## Ejecutar aplicaciones y Flyway
 
@@ -53,9 +53,9 @@ java -jar pedidos-service/target/pedidos-service-0.0.1-SNAPSHOT.jar
 
 Para Entregas ejecutá `java -jar entregas-service/target/entregas-service-0.0.1-SNAPSHOT.jar`. Los servicios siguen escuchando en `8081` y `8082`. La URL JDBC predeterminada es `jdbc:postgresql://127.0.0.1:5432/llegoya_db?connectTimeout=3&socketTimeout=10`. Hikari usa el esquema de la aplicación y Flyway se autentica por separado. Un error de conexión de Flyway o de migración impide el arranque. La prueba JDBC comprueba también la conexión con el rol de ejecución.
 
-Flyway migra al arrancar y conserva un historial independiente en cada esquema. Primero crea `flyway_schema_history` y luego aplica `V1__permisos_de_ejecucion.sql`. V1 concede permisos predeterminados únicamente para objetos futuros creados por el migrador de ese esquema. El historial queda fuera de esos permisos. La inicialización mediante `schema.sql` y `clean` de Flyway están deshabilitados.
+Flyway migra al arrancar y conserva un historial independiente en cada esquema. Primero crea `flyway_schema_history`, aplica V1 de permisos y las migraciones de dominio V2 en adelante. La inicialización mediante `schema.sql` y `clean` de Flyway están deshabilitados. Para agregar datos opcionales de demostración, seguí [Datos de demostración local](../../docs/DEMO.md) después de que ambos servicios hayan completado sus migraciones.
 
-Melina agrega sus migraciones a `pedidos-service/src/main/resources/db/migration/` y Rivero a `entregas-service/src/main/resources/db/migration/`. Cada módulo puede comenzar sus migraciones de dominio con `V2__descripcion.sql` y avanzar de forma independiente. Una migración aplicada se conserva y los cambios se agregan en una versión posterior. Cuando cada servicio incorpore JPA, configurá `spring.jpa.hibernate.ddl-auto=validate` y dejá el DDL a Flyway.
+Las migraciones de Pedidos están en `pedidos-service/src/main/resources/db/migration/`; las de Entregas, en `entregas-service/src/main/resources/db/migration/`. Avanzan de forma independiente. Una migración aplicada se conserva y los cambios se agregan en una versión posterior. Hibernate valida el mapeo de las entidades contra el DDL de Flyway al arrancar.
 
 ## Verificar permisos y persistencia
 
@@ -116,6 +116,6 @@ El 21 de noviembre de 2026 se verificó PostgreSQL 17.12 en dos volúmenes nuevo
 
 Flyway aplicó V1 en cada esquema y confirmó que no había migraciones pendientes al reiniciar las aplicaciones. Se ejecutaron cuatro pruebas JDBC, una por servicio y volumen, sin fallas ni omisiones. El reinicio de PostgreSQL conservó el dato de prueba. Los proyectos temporales se retiraron y el `clean verify` final aprobó las tres pruebas de contexto del reactor.
 
-Cambiar una contraseña en `.env.local` no cambia la contraseña de un rol ya inicializado. Para rotarla en una base existente, coordiná el cambio del rol y del consumidor. T36 puede reutilizar la imagen, el bootstrap y los esquemas y apuntar las URL JDBC al nombre del servicio PostgreSQL en Compose. La publicación de `5432` se reserva al entorno local.
+Cambiar una contraseña en `.env.local` no cambia la contraseña de un rol ya inicializado. Para rotarla en una base existente, coordiná el cambio del rol y del consumidor. En el Compose raíz, las aplicaciones usan PostgreSQL por el nombre DNS interno del contenedor; la publicación del puerto se reserva al acceso local desde el host.
 
 Las pruebas de contexto del reactor arrancan sin una base. Desde la raíz ejecutá `.\mvnw.cmd -pl 'pedidos-service,entregas-service' -am test` y `.\mvnw.cmd clean verify`.

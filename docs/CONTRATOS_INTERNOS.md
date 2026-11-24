@@ -1,19 +1,19 @@
 # Contratos de Colaboración Interna y Manejo de Fallas (`entregas-service` ↔ `pedidos-service`)
 
-Este documento define el protocolo de comunicación REST sincrónica entre **`entregas-service`** (`http://localhost:8082`) y **`pedidos-service`** (`http://localhost:8081`), respetando los atributos, propiedad de dominio y DTOs definidos en `docs/DER.md`, la idempotencia en reintentos y la recuperación ante fallas parciales.
+Este documento define la comunicación REST sincrónica entre **`entregas-service`** (`http://localhost:8082`) y **`pedidos-service`** (`http://localhost:8081`), los DTOs compartidos y los resultados de reintentos. La recuperación automática de comandos pendientes tras reinicio no está implementada; los límites de idempotencia se detallan en [Idempotencia y manejo de resultados inciertos](IDEMPOTENCIA_Y_RECUPERACION.md).
 
 ---
 
 ## 1. Propiedad de Datos, Referencias Lógicas y DTOs (`llegoya-commons`)
 
 ### 1.1. Dueños de Entidades en `llegoya_db` (`docs/DER.md`)
-Si bien la persistencia reside en una única base de datos (`llegoya_db`), cada microservicio es dueño exclusivo de su dominio funcional y administra sus propias entidades únicamente a través de su API (sin acceso directo a tablas ajenas):
+La instalación local usa una base PostgreSQL (`llegoya_db`) y dos esquemas con permisos separados. Cada microservicio es dueño de su dominio y accede a sus tablas con su propio usuario de aplicación; la integración entre dominios se realiza por API, sin consultar directamente las tablas ajenas:
 - **`pedidos-service` (`:8081`):** Propietario de `PEDIDO`, `DIRECCION` *(direcciones de destino de pedidos)*, `HISTORICO_ESTADO_PEDIDO` y estados de ámbito `PEDIDO`.
 - **`entregas-service` (`:8082`):** Propietario de `DEPOSITO`, `DIRECCION` *(direcciones de depósitos)*, `VEHICULO`, `ENTREGA`, `PARADA`, `HISTORICO_ESTADO_ENTREGAS` y estados de ámbitos `ENTREGA`, `PARADA`, `VEHICULO`.
 - **Referencias lógicas entre dominios:**
   - `PEDIDO.id_Deposito` referencia lógicamente a `DEPOSITO.id_Deposito` en `entregas-service`.
   - `PARADA.nro_Pedido` referencia lógicamente a `PEDIDO.nro_Pedido` en `pedidos-service` (sin restricción `UNIQUE` global, permitiendo conservar múltiples paradas históricas por pedido).
-  - `PARADA.id_Direccion` identifica la dirección destino propiedad de `pedidos-service`, correspondiente a `PEDIDO.id_Direccion` y entregada en `PedidoResumenDTO`. Si los servicios usan bases separadas, también es una referencia lógica, no una clave foránea física.
+  - `PARADA.id_Direccion` identifica la dirección destino propiedad de `pedidos-service`, correspondiente a `PEDIDO.id_Direccion` y entregada en `PedidoResumenDTO`.
 
 ### 1.2. Matriz de Invocación ("Quién invoca a quién")
 
@@ -56,20 +56,20 @@ Ubicados en el paquete `backend.llegoya.commons.dto`:
 ```json
 {
   "idDeposito": 4,
-  "nombre": "Depósito Central Córdoba",
+  "nombre": "Centro Logístico demo Córdoba",
   "activo": true,
   "direccion": {
     "idDireccion": 10,
-    "calle": "Av. Colón",
-    "altura": 1250,
+    "calle": "Colectora exterior de Avenida Circunvalación Agustín Tosco",
+    "altura": 2750,
     "piso": null,
     "departamento": null,
-    "barrio": "Alberdi",
+    "barrio": null,
     "ciudad": "Córdoba",
     "provincia": "Córdoba",
-    "codigoPostal": "X5000",
-    "latitud": -31.4125,
-    "longitud": -64.1982
+    "codigoPostal": "X5014",
+    "latitud": -31.33125,
+    "longitud": -64.21419
   }
 }
 ```
@@ -104,16 +104,16 @@ La consulta por lote forma parte obligatoria del contrato interno para que `entr
     "esFragil": true,
     "direccionDestino": {
       "idDireccion": 88,
-      "calle": "Av. Rafael Núñez",
-      "altura": 4320,
+      "calle": "Avenida Rafael Núñez",
+      "altura": 4541,
       "piso": null,
       "departamento": null,
       "barrio": "Cerro de las Rosas",
       "ciudad": "Córdoba",
       "provincia": "Córdoba",
       "codigoPostal": "X5009",
-      "latitud": null,
-      "longitud": null
+      "latitud": -31.3662,
+      "longitud": -64.2345
     }
   },
   {
@@ -125,16 +125,16 @@ La consulta por lote forma parte obligatoria del contrato interno para que `entr
     "esFragil": false,
     "direccionDestino": {
       "idDireccion": 89,
-      "calle": "Bv. San Juan",
-      "altura": 650,
-      "piso": "3",
-      "departamento": "B",
-      "barrio": "Nueva Córdoba",
+      "calle": "Avenida Rafael Núñez",
+      "altura": 4580,
+      "piso": null,
+      "departamento": null,
+      "barrio": "Cerro de las Rosas",
       "ciudad": "Córdoba",
       "provincia": "Córdoba",
       "codigoPostal": "X5000",
-      "latitud": null,
-      "longitud": null
+      "latitud": -31.3659,
+      "longitud": -64.2342
     }
   }
 ]
@@ -158,7 +158,7 @@ La consulta por lote forma parte obligatoria del contrato interno para que `entr
 ### 2.3. Contrato de Planificación y Reserva (`POST /entregas`)
 
 #### Alcance en T04 respecto a la reserva de pedidos
-`PEDIDO` no incorpora un estado intermedio `RESERVADO` en `pedidos-service`; permanece en `PENDIENTE` hasta que la entrega inicia recorrido (`EN_RUTA`). Por lo tanto, **no existe un endpoint separado de reserva en `pedidos-service`**. La reserva se materializa atómicamente en `entregas-service` durante **`POST /entregas`** al persistir la `ENTREGA` en estado `PLANIFICADO` y crear sus `PARADA`s en `PENDIENTE` con `nro_Pedido` e `id_Direccion`, bloqueando por **RN07** que cualquiera de esos pedidos pueda volver a planificarse en otra entrega activa.
+`PEDIDO` no incorpora un estado `RESERVADO`; permanece en `PENDIENTE` hasta que la entrega inicia recorrido (`EN_RUTA`). No hay un endpoint de reserva en `pedidos-service`. Entregas registra en una sola transacción la entrega, el historial, las paradas y las reservas exclusivas de los pedidos y de la matrícula canónica. Mientras esté planificado, el pedido puede seguir modificándose o cancelándose en Pedidos, que no consulta esa reserva.
 
 - **Endpoint:** `POST /entregas` (expuesto en `entregas-service` y enrutado por `api-gateway`)
 - **Roles aceptados:** `OPERADOR_LOGISTICO`
@@ -189,16 +189,16 @@ La consulta por lote forma parte obligatoria del contrato interno para que `entr
       "estado": "PENDIENTE",
       "direccionDestino": {
         "idDireccion": 89,
-        "calle": "Bv. San Juan",
-        "altura": 650,
-        "piso": "3",
-        "departamento": "B",
-        "barrio": "Nueva Córdoba",
+        "calle": "Avenida Rafael Núñez",
+        "altura": 4580,
+        "piso": null,
+        "departamento": null,
+        "barrio": "Cerro de las Rosas",
         "ciudad": "Córdoba",
         "provincia": "Córdoba",
         "codigoPostal": "X5000",
-        "latitud": -31.4201,
-        "longitud": -64.1888
+        "latitud": -31.3659,
+        "longitud": -64.2342
       }
     },
     {
@@ -208,8 +208,8 @@ La consulta por lote forma parte obligatoria del contrato interno para que `entr
       "estado": "PENDIENTE",
       "direccionDestino": {
         "idDireccion": 88,
-        "calle": "Av. Rafael Núñez",
-        "altura": 4320,
+        "calle": "Avenida Rafael Núñez",
+        "altura": 4541,
         "piso": null,
         "departamento": null,
         "barrio": "Cerro de las Rosas",
@@ -271,8 +271,10 @@ Todos los comandos `PATCH` internos incluyen:
   ```
 - **Reglas en `pedidos-service`:**
   - Si `estado == EN_RUTA`: transiciona a `ENTREGADO`, registra en `HISTORICO_ESTADO_PEDIDO` y devuelve `200 OK`.
-  - **Idempotencia:** Si ya está `ENTREGADO`, devuelve `200 OK` sin error.
+  - **Idempotencia:** Un comando repetido con la misma clave y el mismo payload se reconoce sin duplicar el efecto. La fecha integra el payload.
   - En otro estado: devuelve `409 Conflict`.
+
+**Límite del reenvío desde Entregas:** `entregas-service` genera `fechaEntrega` durante el request y no la persiste antes de llamar a Pedidos. Si Pedidos confirma y la respuesta se pierde antes del commit local, el siguiente request puede producir otra fecha con la misma clave; Pedidos rechazará el payload distinto con `409`. La fecha anterior no puede ser suministrada por el cliente de esta ruta.
 
 #### C. Registrar intento fallido (RN01, RN04)
 - **Endpoint:** `PATCH /pedidos/{id}/intento-fallido`
@@ -285,9 +287,10 @@ Todos los comandos `PATCH` internos incluyen:
     "fechaIntento": "2026-11-20T15:10:00Z"
   }
   ```
+- `motivo` se normaliza con `trim` y admite entre 1 y 1000 caracteres. `fechaIntento` forma parte del payload idempotente y debe conservarse sin cambios en todos los reenvíos de la misma parada.
 - **Clave de idempotencia:** `codParada` (`X-Idempotency-Key: parada-{codParada}-fallo`).
 - **Reglas en `pedidos-service`:**
-  1. Si `codParada` ya fue procesada previamente: devuelve `200 OK` con el estado actual del pedido **sin incrementar** `cant_Intentos_Fallidos`.
+  1. Si `codParada` ya fue procesada con el mismo pedido, entrega, clave, motivo y `fechaIntento`: devuelve `200 OK` con el estado actual del pedido **sin incrementar** `cant_Intentos_Fallidos`. Si algún campo difiere, devuelve `409 Conflict` y conserva el comando aplicado.
   2. Si `codParada` es nueva y `estado == EN_RUTA`:
      - Incrementa `cant_Intentos_Fallidos = cant_Intentos_Fallidos + 1`.
      - Marca `codParada` como procesada.
@@ -341,8 +344,8 @@ Todos los comandos `PATCH` internos incluyen:
 1. `entregas-service` valida el request (`PlanificarEntregaRequestDTO`) y verifica que `VEHICULO` esté `DISPONIBLE` y pertenezca al `idDeposito` indicado.
 2. Invoca el endpoint obligatorio por lote `GET /pedidos?ids=...` en `pedidos-service`.
 3. Valida: existencia de todos los IDs, estado `PENDIENTE`, mismo `id_Deposito` que el vehículo (**RN07**), ausencia de paradas activas en entregas `PLANIFICADO`/`EN_CURSO` (**RN07**) y suma de `peso`/`volumen` dentro de la capacidad del vehículo (**RN06**).
-4. Geocodifica direcciones (`direccionDestino` con Nominatim), calcula ruta óptima (OSRM) y verifica clima apto (Open-Meteo, **RN02**).
-5. Persiste localmente en transacción `ENTREGA` (`PLANIFICADO`) y `PARADA`s (`PENDIENTE`), almacenando en cada parada el `nro_Pedido`, el `id_Direccion` de destino tomado de `PEDIDO.id_Direccion` (`direccionDestino.idDireccion`) y su `orden` de visita, materializando así la reserva.
+4. Usa coordenadas provistas; solo intenta geocodificar las direcciones incompletas si Nominatim está habilitado. Calcula la ruta con OSRM y consulta Open-Meteo (**RN02**).
+5. Persiste localmente en transacción `ENTREGA` (`PLANIFICADO`) y `PARADA`s (`PENDIENTE`), almacenando en cada parada el `nro_Pedido`, el `id_Direccion` de destino tomado de `PEDIDO.id_Direccion` (`direccionDestino.idDireccion`) y su `orden` de visita, y adquiere las reservas de vehículo y pedidos.
 
 ### 3.2. Inicio de Entrega (`PATCH /entregas/{id}/inicio`)
 1. `entregas-service` verifica `ENTREGA == PLANIFICADO` y `VEHICULO == DISPONIBLE`.
@@ -350,9 +353,11 @@ Todos los comandos `PATCH` internos incluyen:
 3. **Solo cuando todos responden `200 OK`**, actualiza localmente `ENTREGA -> EN_CURSO` y `VEHICULO -> EN_VIAJE`.
 
 ### 3.3. Resolución de Parada (`PATCH /paradas/{id}/entrega` o `/fallo`)
-1. `entregas-service` verifica `PARADA == PENDIENTE` y `ENTREGA == EN_CURSO` (y `motivo` no vacío en caso de fallo).
-2. Invoca **primero** `PATCH /pedidos/{id}/entrega` o `PATCH /pedidos/{id}/intento-fallido` (con `codParada` como clave idempotente).
-3. **Solo tras recibir `200 OK`**, actualiza localmente `PARADA -> ENTREGADA` (o `FALLIDA`).
+1. `entregas-service` verifica `PARADA == PENDIENTE` y `ENTREGA == EN_CURSO` (y, para el fallo, motivo normalizado de hasta 1000 caracteres).
+2. Para `/fallo`, persiste en una transacción breve el motivo y `fechaIntento` originales. Libera la transacción antes de invocar Pedidos. Los reintentos usan la misma clave, motivo y fecha.
+3. Invoca `PATCH /pedidos/{id}/entrega` o `PATCH /pedidos/{id}/intento-fallido` (`X-Idempotency-Key: parada-{codParada}-fallo` para el fallo).
+4. **Solo tras recibir `2xx`**, actualiza localmente `PARADA -> ENTREGADA` (o `FALLIDA`) en otra transacción. Si Pedidos falla o vence el timeout, la parada permanece `PENDIENTE` con la intención original persistida y devuelve `503`.
+5. Un reintento ya confirmado con el mismo motivo devuelve `200` sin invocar Pedidos otra vez; un motivo distinto para una operación ya iniciada o confirmada devuelve `409`.
 
 ---
 
@@ -363,4 +368,4 @@ Todos los comandos `PATCH` internos incluyen:
 | **`pedidos-service` no responde al planificar (`POST /entregas`)** | Timeouts acotados (`connectTimeout = 2s`, `readTimeout = 5s`). No se persiste ninguna entrega ni parada; retorna `503 Service Unavailable`. |
 | **Falla parcial al iniciar recorrido (`PATCH /entregas/{id}/inicio`)** | Si falla la llamada en el segundo pedido, `entregas-service` mantiene `ENTREGA` en `PLANIFICADO` y `VEHICULO` en `DISPONIBLE`. Al reintentar el inicio, el primer pedido responde `200 OK` por idempotencia y se completa el segundo. |
 | **Corte de red al resolver parada (`PATCH /paradas/{id}/...`)** | `entregas-service` ejecuta hasta **2 reintentos** con backoff corto (`300 ms`, `600 ms`) usando la misma clave `codParada`. Si persiste el fallo, la parada queda en `PENDIENTE` y devuelve `503 Service Unavailable` al repartidor. Si `pedidos-service` ya había procesado el intento antes del corte, el reintento posterior es idempotente y no duplica `cant_Intentos_Fallidos`. |
-| **Planificación concurrente del mismo pedido** | Validación transaccional en `entregas-service` antes de insertar paradas: si `nro_Pedido` ya figura en una entrega `PLANIFICADO` o `EN_CURSO`, rechaza la segunda solicitud con `409 Conflict`. |
+| **Planificación concurrente del mismo pedido o vehículo** | La planificación perdedora se revierte y devuelve HTTP 409 con `PEDIDO_YA_COMPROMETIDO` o `VEHICULO_NO_DISPONIBLE`. |

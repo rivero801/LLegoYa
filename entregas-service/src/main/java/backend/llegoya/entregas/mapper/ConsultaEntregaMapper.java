@@ -40,7 +40,8 @@ public class ConsultaEntregaMapper {
         EntregaAsociadaDTO asociada = new EntregaAsociadaDTO(entrega.getIdEntrega(), estado(entrega),
                 vehiculo.getCodMatricula(), deposito.getIdDeposito(), deposito.getNombre());
         return new ParadaConsultaDTO(parada.getCodParada(), parada.getOrden(), parada.getNroPedido(),
-                parada.getIdDireccion(), parada.getEstado().getNombre(), asociada);
+                parada.getIdDireccion(), parada.getEstado().getNombre(), parada.getFechaResolucion(),
+                parada.getMotivoFallo(), asociada);
     }
 
     private List<ParadaRutaDTO> toParadasRuta(List<Parada> paradas) {
@@ -48,7 +49,8 @@ public class ConsultaEntregaMapper {
                         Comparator.nullsLast(Integer::compareTo)))
                 .map(parada -> new ParadaRutaDTO(parada.getCodParada(), parada.getOrden(),
                         parada.getNroPedido(), parada.getIdDireccion(), parada.getEstado().getNombre(),
-                        parada.getDistanciaTramoMetros(), parada.getDuracionTramoSegundos()))
+                        parada.getDistanciaTramoMetros(), parada.getDuracionTramoSegundos(),
+                        parada.getFechaResolucion(), parada.getMotivoFallo()))
                 .toList();
     }
 

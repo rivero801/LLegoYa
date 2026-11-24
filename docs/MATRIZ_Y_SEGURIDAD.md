@@ -22,7 +22,7 @@ Este documento define los roles configurados en Keycloak, las reglas de autoriza
 | Rol | Descripción | Alcance |
 | :--- | :--- | :--- |
 | **`OPERADOR_LOGISTICO`** | Gestiona pedidos, depósitos, vehículos y planificación de entregas. | Endpoints administrativos y de planificación en `pedidos-service` y `entregas-service`. |
-| **`REPARTIDOR`** | Ejecuta los despachos asignados en campo. | Consulta de entregas asignadas/ruta/paradas, inicio de entrega, resolución de paradas y cierre de entrega. |
+| **`REPARTIDOR`** | Registra en campo el inicio y los resultados de las entregas. | Consulta de entregas/ruta/paradas, inicio, resolución de paradas y cierre. El modelo actual no vincula una entrega a un repartidor individual. |
 | **`ADMINISTRADOR`** | Administra usuarios y asignación de roles en Keycloak. | Gestión de identidades y accesos en Keycloak. |
 | **`INTERNAL_SERVICE`** | Cuenta técnica (*Client Credentials* de Keycloak) utilizada por los microservicios. | Invocación de endpoints internos entre `entregas-service` y `pedidos-service`. |
 
@@ -68,8 +68,8 @@ Este documento define los roles configurados en Keycloak, las reglas de autoriza
 | Paradas | `GET` | `/entregas/{id}/paradas` | `OPERADOR_LOGISTICO`, `REPARTIDOR` | `401` sin token / `403` sin rol válido |
 | Paradas | `GET` | `/paradas/{id}` | `OPERADOR_LOGISTICO`, `REPARTIDOR` | `401` sin token / `403` sin rol válido |
 | Paradas | `GET` | `/paradas` | `OPERADOR_LOGISTICO`, `REPARTIDOR` | `401` sin token / `403` sin rol válido |
-| Paradas | `PATCH` | `/paradas/{id}/entrega` | `REPARTIDOR` | `401` sin token / `403` `OPERADOR_LOGISTICO` |
-| Paradas | `PATCH` | `/paradas/{id}/fallo` | `REPARTIDOR` | `401` sin token / `403` `OPERADOR_LOGISTICO` |
+| Paradas | `PATCH` | `/paradas/{id}/entrega` | `OPERADOR_LOGISTICO`, `REPARTIDOR` | `401` sin token / `403` sin rol válido |
+| Paradas | `PATCH` | `/paradas/{id}/fallo` | `OPERADOR_LOGISTICO`, `REPARTIDOR` | `401` sin token / `403` sin rol válido |
 | Entregas | `PATCH` | `/entregas/{id}/cierre` | `OPERADOR_LOGISTICO`, `REPARTIDOR` | `401` sin token / `403` sin rol válido |
 
 ---
@@ -89,7 +89,8 @@ Este documento define los roles configurados en Keycloak, las reglas de autoriza
 | **SEC-01 (N01)** | Acceso sin token | `GET /pedidos` sin `Authorization` | `401 Unauthorized` |
 | **SEC-02 (N02)** | Rol insuficiente en pedidos | `POST /pedidos` con JWT de `REPARTIDOR` | `403 Forbidden` |
 | **SEC-03 (N02)** | Rol insuficiente en entregas | `POST /entregas` con JWT de `REPARTIDOR` | `403 Forbidden` |
-| **SEC-04** | Rol insuficiente en paradas | `PATCH /paradas/501/entrega` con JWT de `OPERADOR_LOGISTICO` | `403 Forbidden` |
+| **SEC-04** | Rol no permitido en resolución de parada | `PATCH /paradas/501/fallo` con JWT de `ADMINISTRADOR` | `403 Forbidden` |
 | **SEC-05** | Acceso directo a endpoint interno | `PATCH /pedidos/101/entrega` con JWT de `REPARTIDOR` | `403 Forbidden` |
 | **SEC-06 (P07)** | Acceso autorizado por rol | `POST /pedidos` con JWT de `OPERADOR_LOGISTICO` | `201 Created` |
 | **SEC-07 (P06)** | Seguimiento público | `GET /seguimiento/{tokenValido}` sin `Authorization` | `200 OK` |
+| **SEC-08 (T31/T32)** | Resolución de parada autorizada | `PATCH /paradas/501/fallo` con JWT de `OPERADOR_LOGISTICO` o `REPARTIDOR` | `200 OK` |

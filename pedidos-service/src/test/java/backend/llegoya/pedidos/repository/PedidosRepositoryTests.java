@@ -15,9 +15,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 @SpringBootTest
 @Transactional
@@ -65,9 +65,10 @@ class PedidosRepositoryTests {
 
         // El depósito pertenece a Entregas y se conserva como referencia lógica,
         // sin requerir una tabla ni una FK externa en el esquema pedidos.
+        Instant creado = Instant.parse("2026-11-20T12:00:00Z");
         Pedido pedido = new Pedido(98765, direccion, "Ana Sosa", 2.5, 0.04,
-                12000.0, true, "token-seguimiento-prueba", Instant.now());
-        pedido.addHistorico(new HistoricoEstadoPedido(pendiente, Instant.now(), null));
+                12000.0, true, "token-seguimiento-prueba", creado);
+        pedido.addHistorico(new HistoricoEstadoPedido(pendiente, creado, null));
 
         Pedido guardado = pedidoRepository.saveAndFlush(pedido);
 
@@ -85,37 +86,73 @@ class PedidosRepositoryTests {
 
     @Test
     void storesStateHistoryAndFindsTheCurrentState() {
+        Instant transicion = Instant.parse("2026-11-20T14:00:00Z");
         Direccion direccion = direccionRepository.save(new Direccion(
                 "Bv. San Juan", 650, "3", "B", "Nueva Córdoba", "Córdoba", "Córdoba",
                 "X5000", -31.4201, -64.1888));
         Pedido pedido = new Pedido(4, direccion, "Carla Núñez", 1.0, 0.02,
-                8000.0, false, "token-historial-prueba", Instant.now());
+                8000.0, false, "token-historial-prueba", transicion);
 
-        Instant transicion = Instant.now();
         HistoricoEstadoPedido inicial = new HistoricoEstadoPedido(pendiente, transicion, transicion);
+        HistoricoEstadoPedido vigente = new HistoricoEstadoPedido(enRuta, transicion, null);
         pedido.addHistorico(inicial);
-        pedido.addHistorico(new HistoricoEstadoPedido(enRuta, transicion, null));
+        pedido.addHistorico(vigente);
         Pedido guardado = pedidoRepository.saveAndFlush(pedido);
 
+        Integer idInicial = inicial.getIdHistoricoEstado();
+        Integer idVigente = vigente.getIdHistoricoEstado();
+        assertThat(idInicial).isNotNull();
+        assertThat(idVigente).isNotNull().isGreaterThan(idInicial);
         assertThat(guardado.getEstadoActual().getNombre()).isEqualTo("EN_RUTA");
-        assertThat(historicoRepository.findByPedido_NroPedidoOrderByFechaInicioDesc(guardado.getNroPedido()))
+        assertThat(historicoRepository.findByPedido_NroPedidoOrderByFechaInicioDescIdHistoricoEstadoDesc(guardado.getNroPedido()))
                 .hasSize(2)
-                .extracting(h -> h.getEstado().getNombre())
-                .containsExactly("EN_RUTA", "PENDIENTE");
+                .extracting(HistoricoEstadoPedido::getIdHistoricoEstado, h -> h.getEstado().getNombre())
+                .containsExactly(tuple(idVigente, "EN_RUTA"), tuple(idInicial, "PENDIENTE"));
         assertThat(historicoRepository.findByPedido_NroPedidoOrderByFechaInicioAscIdHistoricoEstadoAsc(guardado.getNroPedido()))
-                .extracting(h -> h.getEstado().getNombre())
-                .containsExactly("PENDIENTE", "EN_RUTA");
+                .extracting(HistoricoEstadoPedido::getIdHistoricoEstado, h -> h.getEstado().getNombre())
+                .containsExactly(tuple(idInicial, "PENDIENTE"), tuple(idVigente, "EN_RUTA"));
         assertThat(historicoRepository.findFirstByPedido_NroPedidoAndFechaFinIsNull(guardado.getNroPedido()))
                 .isPresent()
                 .get()
-                .extracting(h -> h.getEstado().getNombre())
-                .isEqualTo("EN_RUTA");
+                .satisfies(h -> {
+                    assertThat(h.getIdHistoricoEstado()).isEqualTo(idVigente);
+                    assertThat(h.getEstado().getNombre()).isEqualTo("EN_RUTA");
+                });
+    }
+
+    @Test
+    void ordersHistoryByStartDateBeforeUsingTheId() {
+        Instant inicio = Instant.parse("2026-11-20T12:00:00Z");
+        Instant transicion = Instant.parse("2026-11-20T14:00:00Z");
+        Direccion direccion = direccionRepository.save(new Direccion(
+                "Bv. San Juan", 650, "3", "B", "Nueva Córdoba", "Córdoba", "Córdoba",
+                "X5000", -31.4201, -64.1888));
+        Pedido pedido = new Pedido(4, direccion, "Carla Núñez", 1.0, 0.02,
+                8000.0, false, "token-historial-fechas-distintas", inicio);
+        HistoricoEstadoPedido reciente = new HistoricoEstadoPedido(enRuta, transicion, null);
+        HistoricoEstadoPedido anterior = new HistoricoEstadoPedido(pendiente, inicio, transicion);
+
+        // Persistir el evento más reciente primero invierte el orden de los IDs respecto de las fechas.
+        pedido.addHistorico(reciente);
+        pedido.addHistorico(anterior);
+        Pedido guardado = pedidoRepository.saveAndFlush(pedido);
+
+        Integer idReciente = reciente.getIdHistoricoEstado();
+        Integer idAnterior = anterior.getIdHistoricoEstado();
+        assertThat(idReciente).isNotNull();
+        assertThat(idAnterior).isNotNull().isGreaterThan(idReciente);
+        assertThat(historicoRepository.findByPedido_NroPedidoOrderByFechaInicioDescIdHistoricoEstadoDesc(guardado.getNroPedido()))
+                .extracting(HistoricoEstadoPedido::getIdHistoricoEstado, HistoricoEstadoPedido::getFechaInicio)
+                .containsExactly(tuple(idReciente, transicion), tuple(idAnterior, inicio));
+        assertThat(historicoRepository.findByPedido_NroPedidoOrderByFechaInicioAscIdHistoricoEstadoAsc(guardado.getNroPedido()))
+                .extracting(HistoricoEstadoPedido::getIdHistoricoEstado, HistoricoEstadoPedido::getFechaInicio)
+                .containsExactly(tuple(idAnterior, inicio), tuple(idReciente, transicion));
     }
 
     @Test
     void storesDifferentCommandTypesForTheSameStop() {
-        Instant inicioRuta = Instant.now().minusSeconds(60);
-        Instant fechaEntrega = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        Instant inicioRuta = Instant.parse("2026-11-20T14:00:00Z");
+        Instant fechaEntrega = inicioRuta.plusSeconds(60);
         Direccion direccion = direccionRepository.save(new Direccion(
                 "Calle Comandos", 77, null, null, null, "Centro", "Cordoba", "5000", -31.4, -64.2));
         Pedido pedido = new Pedido(4, direccion, "Ana Sosa", 1.0, 0.02,

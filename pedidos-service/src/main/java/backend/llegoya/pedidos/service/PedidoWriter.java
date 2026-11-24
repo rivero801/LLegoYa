@@ -232,8 +232,8 @@ public class PedidoWriter {
         Optional<ComandoPedidoAplicado> previo = comandoRepository.findByPedido_NroPedidoAndTipo(
                 nroPedido, ComandoPedidoAplicado.TIPO_ENTREGA);
         if (previo.isPresent() && !previo.get().representaMismaEntrega(
-                nroPedido, idEntrega, claveIdempotencia, codParada, fechaNormalizada)) {
-            throw conflictoComando("La entrega ya fue registrada con otros datos de parada o fecha.");
+                nroPedido, idEntrega, claveIdempotencia, codParada)) {
+            throw conflictoComando("La entrega ya fue registrada con otros datos de parada o clave.");
         }
 
         Pedido pedido = pedidoRepository.findWithLockByNroPedido(nroPedido)
@@ -241,8 +241,8 @@ public class PedidoWriter {
         previo = comandoRepository.findByPedido_NroPedidoAndTipo(nroPedido, ComandoPedidoAplicado.TIPO_ENTREGA);
         if (previo.isPresent()) {
             if (!previo.get().representaMismaEntrega(
-                    nroPedido, idEntrega, claveIdempotencia, codParada, fechaNormalizada)) {
-                throw conflictoComando("La entrega ya fue registrada con otros datos de parada o fecha.");
+                    nroPedido, idEntrega, claveIdempotencia, codParada)) {
+                throw conflictoComando("La entrega ya fue registrada con otros datos de parada o clave.");
             }
             return toResponse(pedido);
         }
@@ -290,6 +290,8 @@ public class PedidoWriter {
                                                               IntentoFallidoRequestDTO request,
                                                               String claveIdempotencia) {
         validarIntentoFallido(request, claveIdempotencia);
+        request = new IntentoFallidoRequestDTO(request.idEntrega(), request.codParada(), request.motivo().trim(),
+                request.fechaIntento().truncatedTo(ChronoUnit.MICROS));
         Optional<ComandoPedidoAplicado> comandoPrevio = comandoRepository.findByCodParadaAndTipo(
                 request.codParada(), ComandoPedidoAplicado.TIPO_INTENTO_FALLIDO);
         if (comandoPrevio.isPresent() && !representaMismoComando(
@@ -350,6 +352,7 @@ public class PedidoWriter {
         if (request == null || request.idEntrega() == null || request.idEntrega() <= 0
                 || request.codParada() == null || request.codParada() <= 0
                 || request.motivo() == null || request.motivo().isBlank()
+                || request.motivo().trim().length() > 1000
                 || request.fechaIntento() == null) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.SOLICITUD_INVALIDA,
                     "El intento fallido requiere idEntrega, codParada, motivo y fechaIntento válidos.");
@@ -393,12 +396,15 @@ public class PedidoWriter {
     }
 
     private void aplicarTransicion(Pedido pedido, Estado nuevoEstado, Instant ahora) {
-        pedido.getHistoricos().stream()
+        HistoricoEstadoPedido vigente = pedido.getHistoricos().stream()
                 .filter(historico -> historico.getFechaFin() == null)
                 .findFirst()
                 .orElseThrow(() -> new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
-                        ErrorCodes.ERROR_INTERNO_SERVIDOR, "El pedido no tiene un estado vigente."))
-                .setFechaFin(ahora);
+                        ErrorCodes.ERROR_INTERNO_SERVIDOR, "El pedido no tiene un estado vigente."));
+        vigente.setFechaFin(ahora);
+        // La base admite un solo estado vigente por pedido. Cerrarlo en la base
+        // antes de insertar el reemplazo evita que Hibernate ejecute primero el INSERT.
+        pedidoRepository.flush();
         pedido.addHistorico(new HistoricoEstadoPedido(nuevoEstado, ahora, null));
     }
 

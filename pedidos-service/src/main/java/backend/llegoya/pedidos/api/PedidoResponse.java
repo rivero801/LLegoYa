@@ -1,9 +1,11 @@
 package backend.llegoya.pedidos.api;
 
 import backend.llegoya.commons.dto.DireccionDTO;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.Instant;
 
+@Schema(description = "Representación completa de un pedido.")
 public record PedidoResponse(
         Integer nroPedido,
         Integer idDeposito,
