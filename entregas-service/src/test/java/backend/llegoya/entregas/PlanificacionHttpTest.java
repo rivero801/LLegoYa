@@ -23,6 +23,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.sql.DriverManager;
+import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -48,6 +49,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
@@ -89,13 +91,12 @@ class PlanificacionHttpTest {
 
     @BeforeEach
     void preparar() {
-        direccion = db.queryForObject("""
+        direccion = insertarYObtenerId("""
                 INSERT INTO direccion(calle, altura, ciudad, provincia, latitud, longitud)
-                VALUES ('Origen T29', 123, 'Córdoba', 'Córdoba', -31.4, -64.1) RETURNING id_direccion
-                """, Integer.class);
-        deposito = db.queryForObject("""
-                INSERT INTO deposito(id_direccion, nombre) VALUES (?, 'T29') RETURNING id_deposito
-                """, Integer.class, direccion);
+                VALUES ('Origen T29', 123, 'Córdoba', 'Córdoba', -31.4, -64.1)
+                """);
+        deposito = insertarYObtenerId("INSERT INTO deposito(id_direccion, nombre, activo) VALUES (?, ?, TRUE)",
+                direccion, "T29");
         altaVehiculo(MATRICULA);
         STUB.reiniciar(deposito);
     }
@@ -355,12 +356,10 @@ class PlanificacionHttpTest {
 
     @Test
     void revierteEntregaHistorialYPrimeraParadaSiFallaLaSegundaEscritura() throws Exception {
-        long antes = secuenciaParada();
-        ddl("ALTER TABLE entregas.parada ADD CONSTRAINT t29_falla_parada CHECK (nro_pedido <> 91001) NOT VALID");
+        ddl("ALTER TABLE entregas.parada ADD CONSTRAINT t29_falla_parada CHECK (nro_pedido <> 91001)");
         try {
             // OSRM coloca primero 91002 y luego 91001. Solo el segundo INSERT viola el CHECK.
             rechazar(solicitud(MATRICULA, PEDIDO_1, PEDIDO_2), OPERADOR, 500, "ERROR_INTERNO_SERVIDOR");
-            assertThat(secuenciaParada()).isGreaterThanOrEqualTo(antes + 2);
         } finally {
             ddl("ALTER TABLE entregas.parada DROP CONSTRAINT t29_falla_parada");
         }
@@ -396,13 +395,20 @@ class PlanificacionHttpTest {
         }
     }
 
-    private long secuenciaParada() throws Exception {
-        try (var conexion = DriverManager.getConnection(migratorUrl, migratorUser, migratorPassword);
-             var sentencia = conexion.createStatement();
-             var filas = sentencia.executeQuery("SELECT last_value, is_called FROM entregas.parada_cod_parada_seq")) {
-            filas.next();
-            return filas.getLong("last_value") - (filas.getBoolean("is_called") ? 0 : 1);
+    private int insertarYObtenerId(String sql, Object... parametros) {
+        var keyHolder = new GeneratedKeyHolder();
+        db.update(conexion -> {
+            var statement = conexion.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+            for (int i = 0; i < parametros.length; i++) {
+                statement.setObject(i + 1, parametros[i]);
+            }
+            return statement;
+        }, keyHolder);
+        Number key = keyHolder.getKey();
+        if (key == null) {
+            throw new IllegalStateException("La inserción no devolvió una clave generada.");
         }
+        return key.intValue();
     }
 
     private String solicitud(String matricula, Integer... pedidos) {

@@ -130,7 +130,7 @@ El realm de desarrollo y las pruebas de los flujos OIDC se ejecutan de forma ind
 
 ## PostgreSQL local
 
-Para iniciar Pedidos o Entregas con persistencia, levantá PostgreSQL y configurá las credenciales del servicio según la [guía de PostgreSQL](infra/postgres/README.md). Las pruebas de contexto del reactor pueden ejecutarse sin PostgreSQL.
+Para iniciar Pedidos o Entregas con persistencia, levantá PostgreSQL y configurá las credenciales del servicio según la [guía de PostgreSQL](infra/postgres/README.md). Las pruebas de `entregas-service` activan por defecto el perfil Maven `test`, que usa H2 en memoria y desactiva Flyway; no requieren PostgreSQL.
 
 
 ## Contribuir
