@@ -53,8 +53,8 @@ Los nombres son conceptuales. Cada tabla y sus restricciones se implementarán e
 | `pedidos.comando_aplicado` | `tipo`, `codParada`, `nroPedido`, `idEntrega`, clave, contenido comparable, resultado y fecha de aplicación | Unicidad de `(codParada, tipo)`. Unicidad adicional de `codParada` para resultados finales de éxito o fallo. La relación con Pedido es local. Entrega y parada son referencias lógicas. |
 | `entregas.inicio_recorrido` | `idEntrega`, estado del inicio, fecha de creación y fecha de confirmación | Un solo inicio por entrega. Fija el conjunto de paradas a partir de los comandos de inicio creados en la misma transacción. La entrega se activa al confirmar todos. |
 | `entregas.comando_pendiente` | `idEntrega`, `codParada`, `nroPedido`, tipo, clave, payload original, correlación, fase, envíos usados, próxima ejecución, vencimiento del reclamo, versión del reclamo y último resultado | Unicidad por parada y tipo. Una sola intención de desenlace por parada. Las fases distinguen pendiente, en envío, confirmado y en revisión. El reclamo con vencimiento permite retomar trabajo tras un reinicio. |
-| `entregas.reserva_pedido_activa` | `nroPedido`, `idEntrega`, fecha de reserva | Un solo poseedor activo por pedido, con `nroPedido` único. El historial se conserva en las paradas aunque se libere la reserva. |
-| `entregas.reserva_vehiculo_activa` | `codMatricula`, `idEntrega`, fecha de reserva | Una reserva activa por matrícula, incluso mientras el vehículo figure `DISPONIBLE` y la entrega siga `PLANIFICADO`. |
+| `entregas.reserva_pedido_activa` | `nroPedido`, `idEntrega` | Un solo poseedor activo por pedido, con `nroPedido` único. El historial se conserva en las paradas aunque se libere la reserva. |
+| `entregas.reserva_vehiculo_activa` | `codMatricula`, `idEntrega` | Una reserva activa por matrícula, incluso mientras el vehículo figure `DISPONIBLE` y la entrega siga `PLANIFICADO`. |
 
 **Límites transaccionales.** En Pedidos, bloquear la fila del pedido, consultar el registro de comandos y comprobar la asociación con el inicio de esa parada antes de aplicar una transición nueva. El registro de inicio permite identificar el intento vigente. Estado, historial, contador y registro se confirman juntos. En Entregas, una transacción crea la intención y otra registra la confirmación y el efecto local. Durante el inicio, se puede registrar cada confirmación por separado. La comprobación de que se recibieron todas y la activación se hacen bajo el mismo bloqueo local.
 
@@ -257,9 +257,31 @@ La recuperación prioriza completar los pasos pendientes. Si una transición rem
 
 Pedidos bloquea la fila del agregado durante la aplicación del comando. La unicidad del registro complementa ese bloqueo. La exclusión entre éxito y fallo se protege también por parada. Entregas bloquea localmente la parada para resolverla y la entrega para iniciar o cerrar. Si dos caminos necesitan tomar varios bloqueos, deben seguir el mismo orden dentro del servicio. [Bloqueos de filas en PostgreSQL](https://www.postgresql.org/docs/17/explicit-locking.html)
 
-La planificación consulta las condiciones de negocio y luego reclama las reservas de pedidos y vehículo, crea la entrega y guarda sus paradas en **una transacción de Entregas**. Reclamar varios pedidos en orden estable reduce el riesgo de interbloqueos. Si una restricción de unicidad falla, la planificación entera se revierte y el servicio devuelve el `409` contractual con `PEDIDO_YA_COMPROMETIDO` o `VEHICULO_NO_DISPONIBLE`, según el recurso en conflicto. El cierre libera las reservas y actualiza entrega y vehículo en la misma transacción. Este diseño conserva la exclusión de RN07 mientras la entrega siga `PLANIFICADO` o `EN_CURSO`.
+Tras consultar los proveedores, la planificación bloquea la fila del vehículo y revalida su estado, depósito y capacidad. En la misma transacción registra la entrega, sus paradas, su historial y las reservas, primero la matrícula y luego los pedidos por número ascendente. Cada inserción identifica su restricción con `ON CONFLICT ON CONSTRAINT`. Una colisión revierte la planificación entera y, después del rollback, devuelve el `409` contractual con `PEDIDO_YA_COMPROMETIDO` o `VEHICULO_NO_DISPONIBLE`. El cierre libera las reservas y confirma la entrega, el historial y el vehículo en una sola transacción.
 
-Pedidos puede aceptar una cancelación mientras Entregas crea una reserva si ambas decisiones usan lecturas previas. Las restricciones de Entregas garantizan exclusividad dentro de su esquema. Para garantizar exclusión atómica frente a la cancelación haría falta acordar un protocolo adicional. Mientras tanto, el inicio debe detectar y registrar los conflictos de estado de Pedidos y preservar las reservas si ya hubo confirmaciones parciales.
+La migración V5 carga las reservas de las entregas con historial vigente `PLANIFICADO` o `EN_CURSO`, con el mismo criterio que la consulta de pedidos comprometidos de T28. También detecta las entregas iniciadas, sin fecha de fin y sin historial que el servicio considera activas para el vehículo. Si encuentra una de estas entregas, informa la cantidad y el menor `id_entrega` afectado y revierte V5 antes de cargar reservas. Una doble asignación en el historial vigente también revierte la migración.
+
+El inicio y el cierre usan el mismo bloqueo de vehículo antes de cambiar el estado local. El inicio vuelve a consultar el historial vigente después de notificar a Pedidos, para que una respuesta tardía no reactive una entrega ya finalizada.
+
+Pedidos puede aceptar una edición o cancelación mientras Entregas crea una reserva a partir de una lectura previa. Si un inicio confirma algunos pedidos antes de fallar, la entrega puede seguir `PLANIFICADO` con las reservas activas y algunos pedidos `EN_RUTA`. Resolver ambos casos requiere coordinación entre servicios y queda pendiente.
+
+### Saneamiento previo a V5
+
+1. Detener las instancias de Entregas que todavía escriben sin reservas y respaldar el esquema `entregas`.
+2. Identificar todas las entregas que activan el diagnóstico con esta consulta.
+
+   ```sql
+   SELECT e.id_entrega, e.cod_matricula, e.fecha_inicio
+   FROM entregas.entrega e
+   WHERE e.fecha_inicio IS NOT NULL AND e.fecha_fin IS NULL
+     AND NOT EXISTS (
+         SELECT 1 FROM entregas.historico_estado_entregas h WHERE h.id_entrega = e.id_entrega
+     )
+   ORDER BY e.id_entrega;
+   ```
+
+3. Contrastar cada registro con la evidencia operativa y acordar la corrección con el equipo responsable. Reconstruir el historial con un único estado vigente y reconciliar las fechas de la entrega y el estado del vehículo. Registrar `EN_CURSO` si el recorrido sigue abierto, o `FINALIZADO` y su fecha de fin si el cierre está confirmado. Resolver cualquier asignación duplicada de pedido o matrícula entre entregas activas.
+4. Volver a ejecutar la consulta. Una vez que devuelva cero filas y se hayan resuelto los duplicados, reintentar Flyway. Verificar que las reservas correspondan a las entregas activas antes de reanudar el tráfico.
 
 ## Responsabilidades y coordinación
 
@@ -294,6 +316,7 @@ Usar PostgreSQL para verificar transacciones, carreras y unicidad. Para distingu
 | Pedidos fuera de servicio | Agotar envío inicial y dos reintentos. Restaurar Pedidos durante la ventana diferida propuesta | Inicialmente `503` y parada `PENDIENTE`. Tras recuperar, se confirma una vez. Con caída persistente y presupuesto agotado, queda en revisión. |
 | Entregas tiene un comando persistido | Reiniciar antes del primer envío, después del commit remoto o antes del commit local | Reanuda con la misma clave, conserva el presupuesto y converge si el remoto está disponible. |
 | Dos planificaciones compiten por el mismo pedido o por el mismo vehículo | Ejecutar en paralelo, con casos separados por recurso | Una confirma. La otra devuelve `409` y no deja reservas parciales. |
+| Dos planificaciones usan pedidos y vehículos independientes | Ejecutar en paralelo | Ambas confirman y cada entrega conserva sus reservas. |
 | Inicio parcialmente confirmado con conflicto definitivo | Agotar la recuperación o recibir el conflicto definitivo | El comando queda en revisión. Entrega y vehículo conservan sus estados y sus reservas hasta reconciliar. |
 
 ## Vigencia y decisiones pendientes
@@ -301,5 +324,5 @@ Usar PostgreSQL para verificar transacciones, carreras y unicidad. Para distingu
 | Categoría | Contenido |
 |---|---|
 | Reglas vigentes de T04 | Clave `parada-{codParada}-fallo`, hasta dos reintentos a 300 y 600 ms al resolver una parada, estado y contador vigentes para un fallo duplicado, tercer fallo a `DEVUELTO`, confirmación completa antes de activar el recorrido y `503` ante indisponibilidad persistente en la resolución. |
-| Propuestas técnicas de T06 | Claves para inicio y entrega exitosa, registro por servicio, exclusión por parada, reservas con unicidad, recuperación por reclamo con vencimiento y un bloque diferido para resolución de hasta tres envíos adicionales. Acordar intervalos, presupuesto de inicio y condiciones de intervención manual. |
+| Propuestas técnicas de T06 | Claves para inicio y entrega exitosa, registro por servicio, exclusión por parada, recuperación por reclamo con vencimiento y un bloque diferido para resolución de hasta tres envíos adicionales. Acordar intervalos, presupuesto de inicio y condiciones de intervención manual. |
 | Coordinación con negocio y servicios propietarios | Aprobar `409` y código para payload incompatible, resolver los reenvíos tardíos de inicio y confirmaciones de otra parada, acordar qué hacer ante cancelación concurrente y definir cuándo remediar o liberar una entrega con inicio parcial. Coordinar las diferencias de T14 y los presupuestos de tiempo con T10 y T35. |

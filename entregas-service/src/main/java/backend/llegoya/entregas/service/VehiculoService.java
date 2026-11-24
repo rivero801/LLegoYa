@@ -67,7 +67,7 @@ public class VehiculoService {
     }
 
     public VehiculoDTO actualizar(String matriculaActual, ActualizarVehiculoRequest request) {
-        Vehiculo vehiculo = buscar(matriculaActual);
+        Vehiculo vehiculo = buscarConBloqueo(matriculaActual);
         String matriculaCanonica = vehiculo.getCodMatricula();
         String nuevaMatricula = normalizarMatricula(request.codMatricula());
         Deposito nuevoDeposito = buscarDepositoActivo(request.depositoId());
@@ -98,7 +98,7 @@ public class VehiculoService {
         if (nuevoEstado != EstadoVehiculo.DISPONIBLE && nuevoEstado != EstadoVehiculo.EN_MANTENIMIENTO) {
             throw conflicto("La disponibilidad solo permite DISPONIBLE o EN_MANTENIMIENTO.");
         }
-        Vehiculo vehiculo = buscar(matricula);
+        Vehiculo vehiculo = buscarConBloqueo(matricula);
         String estadoActual = vehiculo.getEstado().getNombre();
         boolean transicionPermitida = ("DISPONIBLE".equals(estadoActual)
                 && nuevoEstado == EstadoVehiculo.EN_MANTENIMIENTO)
@@ -116,9 +116,7 @@ public class VehiculoService {
     @Transactional(readOnly = true)
     public Vehiculo obtenerDisponibleParaAsignacion(String matricula) {
         Vehiculo vehiculo = buscar(matricula);
-        if (!EstadoVehiculo.DISPONIBLE.name().equals(vehiculo.getEstado().getNombre())) {
-            throw conflicto("El vehículo " + matricula + " no está disponible para asignación.");
-        }
+        exigirDisponible(vehiculo);
         if (tieneEntregaActiva(vehiculo.getCodMatricula())) {
             throw conflicto("El vehículo " + matricula + " ya tiene una entrega activa asignada.");
         }
@@ -126,7 +124,7 @@ public class VehiculoService {
     }
 
     public VehiculoDTO darDeBaja(String matricula) {
-        Vehiculo vehiculo = buscar(matricula);
+        Vehiculo vehiculo = buscarConBloqueo(matricula);
         String estadoActual = vehiculo.getEstado().getNombre();
         if ((!"DISPONIBLE".equals(estadoActual) && !"EN_MANTENIMIENTO".equals(estadoActual))
                 || tieneEntregaActiva(vehiculo.getCodMatricula())) {
@@ -139,6 +137,17 @@ public class VehiculoService {
     private Vehiculo buscar(String matricula) {
         return vehiculoRepository.findById(normalizarMatricula(matricula))
                 .orElseThrow(() -> new ResourceNotFoundException("El vehículo " + matricula + " no existe."));
+    }
+
+    Vehiculo buscarConBloqueo(String matricula) {
+        return vehiculoRepository.findWithLockByCodMatricula(normalizarMatricula(matricula))
+                .orElseThrow(() -> new ResourceNotFoundException("El vehículo " + matricula + " no existe."));
+    }
+
+    void exigirDisponible(Vehiculo vehiculo) {
+        if (!EstadoVehiculo.DISPONIBLE.name().equals(vehiculo.getEstado().getNombre())) {
+            throw conflicto("El vehículo " + vehiculo.getCodMatricula() + " no está disponible para asignación.");
+        }
     }
 
     private Deposito buscarDepositoActivo(Integer depositoId) {

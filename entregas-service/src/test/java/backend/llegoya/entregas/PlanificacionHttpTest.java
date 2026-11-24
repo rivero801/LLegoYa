@@ -1,6 +1,7 @@
 package backend.llegoya.entregas;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -22,7 +23,9 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -35,7 +38,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -47,14 +54,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"spring.jpa.open-in-view=false", "server.address=127.0.0.1"})
+        properties = "server.address=127.0.0.1")
 class PlanificacionHttpTest {
     private static final String MATRICULA = "ZZ928ZZ";
     private static final String OTRO_VEHICULO = "ZZ929ZZ";
@@ -84,6 +93,7 @@ class PlanificacionHttpTest {
         propiedades.add("NOMINATIM_ENABLED", () -> true);
         propiedades.add("NOMINATIM_BASE_URL", STUB::url);
         propiedades.add("OSRM_BASE_URL", STUB::url);
+        propiedades.add("OSRM_READ_TIMEOUT", () -> "12s");
         propiedades.add("OPEN_METEO_BASE_URL", STUB::url);
     }
 
@@ -104,6 +114,8 @@ class PlanificacionHttpTest {
     void limpiar() {
         if (deposito != 0) {
             String vehiculos = "SELECT id_entrega FROM entrega WHERE cod_matricula IN (?, ?)";
+            db.update("DELETE FROM reserva_pedido_activa WHERE id_entrega IN (" + vehiculos + ")", MATRICULA, OTRO_VEHICULO);
+            db.update("DELETE FROM reserva_vehiculo_activa WHERE id_entrega IN (" + vehiculos + ")", MATRICULA, OTRO_VEHICULO);
             db.update("DELETE FROM parada WHERE id_entrega IN (" + vehiculos + ")", MATRICULA, OTRO_VEHICULO);
             db.update("DELETE FROM historico_estado_entregas WHERE id_entrega IN (" + vehiculos + ")", MATRICULA, OTRO_VEHICULO);
             db.update("DELETE FROM entrega WHERE cod_matricula IN (?, ?)", MATRICULA, OTRO_VEHICULO);
@@ -116,6 +128,7 @@ class PlanificacionHttpTest {
     @AfterAll
     static void cerrar() {
         STUB.servidor.stop(0);
+        STUB.ejecutor.close();
         HTTP.close();
     }
 
@@ -380,6 +393,306 @@ class PlanificacionHttpTest {
         }
     }
 
+    @Test
+    void soloUnaPlanificacionConfirmaElMismoPedidoConVehiculosDistintos() throws Exception {
+        altaVehiculo(OTRO_VEHICULO);
+        var antes = conteos();
+        var respuestas = planificarEnParalelo(solicitud(MATRICULA, PEDIDO_1), solicitud(OTRO_VEHICULO, PEDIDO_1));
+
+        verificarColision(respuestas, "PEDIDO_YA_COMPROMETIDO");
+        verificarFilasNuevas(antes, 1, 1);
+    }
+
+    @Test
+    void soloUnaPlanificacionConfirmaLaMismaMatriculaConPedidosDistintos() throws Exception {
+        var antes = conteos();
+        var respuestas = planificarEnParalelo(solicitud(MATRICULA, PEDIDO_1),
+                solicitud(MATRICULA.toLowerCase(java.util.Locale.ROOT), PEDIDO_2));
+
+        verificarColision(respuestas, "VEHICULO_NO_DISPONIBLE");
+        verificarFilasNuevas(antes, 1, 1);
+    }
+
+    @Test
+    void ambasPlanificacionesConRecursosIndependientesConfirman() throws Exception {
+        altaVehiculo(OTRO_VEHICULO);
+        var antes = conteos();
+        var respuestas = planificarEnParalelo(solicitud(MATRICULA, PEDIDO_1), solicitud(OTRO_VEHICULO, PEDIDO_2));
+
+        assertThat(respuestas).allSatisfy(this::verificarReservasConfirmadas);
+        verificarFilasNuevas(antes, 2, 2);
+    }
+
+    @Test
+    void lotesEnOrdenInversoCompitenSinInterbloqueo() throws Exception {
+        altaVehiculo(OTRO_VEHICULO);
+        var antes = conteos();
+        var respuestas = planificarEnParalelo(solicitud(MATRICULA, PEDIDO_1, PEDIDO_2),
+                solicitud(OTRO_VEHICULO, PEDIDO_2, PEDIDO_1));
+
+        verificarColision(respuestas, "PEDIDO_YA_COMPROMETIDO");
+        verificarFilasNuevas(antes, 1, 2);
+    }
+
+    @Test
+    void revalidaDisponibilidadSiElVehiculoCambiaDuranteElRuteo() throws Exception {
+        var antes = conteos();
+        var pausa = new PausaSolicitudes(1);
+        STUB.pausaRuteo = pausa;
+        try (var ejecutor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var planificacion = ejecutor.submit(() -> post(solicitud(MATRICULA, PEDIDO_1), OPERADOR));
+            try {
+                assertThat(pausa.llegadas.await(8, TimeUnit.SECONDS)).isTrue();
+                var cambio = patch("/vehiculos/" + MATRICULA + "/disponibilidad",
+                        "{\"estado\":\"EN_MANTENIMIENTO\"}", OPERADOR);
+                assertThat(cambio.statusCode()).as(cambio.body()).isEqualTo(200);
+            } finally {
+                pausa.continuar.countDown();
+            }
+            var respuesta = planificacion.get(15, TimeUnit.SECONDS);
+            assertThat(respuesta.statusCode()).as(respuesta.body()).isEqualTo(409);
+            assertThat(JSON.readTree(respuesta.body()).path("code").asText()).isEqualTo("VEHICULO_NO_DISPONIBLE");
+        }
+        assertThat(conteos()).isEqualTo(antes);
+    }
+
+    @Test
+    void revierteTodasLasEscriturasSiFallaLaUltimaReservaPorOtraRestriccion() throws Exception {
+        ddl("ALTER TABLE reserva_pedido_activa ADD CONSTRAINT t34_falla_reserva CHECK (nro_pedido <> 91002) NOT VALID");
+        try {
+            rechazar(solicitud(MATRICULA, PEDIDO_1, PEDIDO_2), OPERADOR, 500, "ERROR_INTERNO_SERVIDOR");
+        } finally {
+            ddl("ALTER TABLE reserva_pedido_activa DROP CONSTRAINT t34_falla_reserva");
+        }
+        assertThat(post(solicitud(MATRICULA, PEDIDO_1, PEDIDO_2), OPERADOR).statusCode()).isEqualTo(201);
+    }
+
+    @Test
+    void cierreFallidoConservaAmbasReservasYElCierreExitosoPermiteReplanificar() throws Exception {
+        var respuesta = post(solicitud(MATRICULA, PEDIDO_1), OPERADOR);
+        assertThat(respuesta.statusCode()).isEqualTo(201);
+        int idEntrega = JSON.readTree(respuesta.body()).path("idEntrega").asInt();
+        assertThat(patch("/entregas/" + idEntrega + "/inicio", null, "REPARTIDOR").statusCode()).isEqualTo(200);
+        var antes = conteos();
+        var cierre = "/entregas/" + idEntrega + "/cierre";
+        assertThat(patch(cierre, "{}", OPERADOR).statusCode()).isEqualTo(409);
+        assertThat(conteos()).isEqualTo(antes);
+
+        db.update("""
+                UPDATE parada SET id_estado = (SELECT id_estado FROM estado WHERE nombre = 'FALLIDA'
+                AND ambito = 'PARADA') WHERE id_entrega = ?
+                """, idEntrega);
+        ddl("""
+                CREATE TABLE t34_bloqueo_borrado (
+                    cod_matricula VARCHAR(20) REFERENCES reserva_vehiculo_activa(cod_matricula)
+                );
+                INSERT INTO t34_bloqueo_borrado VALUES ('ZZ928ZZ');
+                """);
+        try {
+            assertThat(patch(cierre, "{}", OPERADOR).statusCode()).isEqualTo(500);
+            assertThat(conteos()).isEqualTo(antes);
+            assertThat(db.queryForObject("SELECT fecha_fin IS NULL FROM entrega WHERE id_entrega = ?",
+                    Boolean.class, idEntrega)).isTrue();
+            assertThat(estadoVehiculo()).isEqualTo("EN_VIAJE");
+        } finally {
+            ddl("DROP TABLE t34_bloqueo_borrado");
+        }
+
+        assertThat(patch(cierre, "{}", OPERADOR).statusCode()).isEqualTo(200);
+        assertThat(estadoVehiculo()).isEqualTo("DISPONIBLE");
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM reserva_pedido_activa WHERE id_entrega = ?",
+                Long.class, idEntrega)).isZero();
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM reserva_vehiculo_activa WHERE id_entrega = ?",
+                Long.class, idEntrega)).isZero();
+        assertThat(post(solicitud(MATRICULA, PEDIDO_1), OPERADOR).statusCode()).isEqualTo(201);
+    }
+
+    @Test
+    void inicioTardioNoReactivaUnaEntregaCerradaConRecursosReasignados() throws Exception {
+        var original = post(solicitud(MATRICULA, PEDIDO_1), OPERADOR);
+        verificarReservasConfirmadas(original);
+        int idEntrega = JSON.readTree(original.body()).path("idEntrega").asInt();
+        String rutaEntrega = "/entregas/" + idEntrega;
+        var pausa = new PausaSolicitudes(1);
+        STUB.pausaPrimerInicio.set(pausa);
+
+        try (var ejecutor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var inicioTardio = ejecutor.submit(() -> patch(rutaEntrega + "/inicio", null, "REPARTIDOR"));
+            try {
+                assertThat(pausa.llegadas.await(8, TimeUnit.SECONDS)).isTrue();
+                assertThat(patch(rutaEntrega + "/inicio", null, "REPARTIDOR").statusCode()).isEqualTo(200);
+                db.update("""
+                        UPDATE parada SET id_estado = (SELECT id_estado FROM estado WHERE nombre = 'FALLIDA'
+                        AND ambito = 'PARADA') WHERE id_entrega = ?
+                        """, idEntrega);
+                assertThat(patch(rutaEntrega + "/cierre", "{}", OPERADOR).statusCode()).isEqualTo(200);
+                verificarReservasConfirmadas(post(solicitud(MATRICULA, PEDIDO_1), OPERADOR));
+            } finally {
+                pausa.continuar.countDown();
+            }
+            var respuesta = inicioTardio.get(15, TimeUnit.SECONDS);
+            assertThat(respuesta.statusCode()).as(respuesta.body()).isEqualTo(409);
+            assertThat(JSON.readTree(respuesta.body()).path("code").asText()).isEqualTo("TRANSICION_ESTADO_INVALIDA");
+        }
+
+        assertThat(db.queryForList("""
+                SELECT e.nombre FROM historico_estado_entregas h JOIN estado e USING (id_estado)
+                WHERE h.id_entrega = ? AND h.fecha_fin IS NULL
+                """, String.class, idEntrega)).containsExactly("FINALIZADO");
+        assertThat(estadoVehiculo()).isEqualTo("DISPONIBLE");
+    }
+
+    @Test
+    void migracionCargaLasReservasVigentesYRechazaDuplicadosPrevios() throws Exception {
+        altaVehiculo(OTRO_VEHICULO);
+        int planificada = insertarEntregaPrevia(MATRICULA, PEDIDO_1, "PLANIFICADO");
+        int enCurso = insertarEntregaPrevia(OTRO_VEHICULO, PEDIDO_2, "EN_CURSO");
+        int finalizada = insertarEntregaPrevia(MATRICULA, PEDIDO_1, "FINALIZADO");
+
+        try (var conexion = DriverManager.getConnection(migratorUrl, migratorUser, migratorPassword)) {
+            conexion.setAutoCommit(false);
+            try {
+                var datos = new JdbcTemplate(new SingleConnectionDataSource(conexion, true));
+                datos.execute("DROP TABLE reserva_pedido_activa, reserva_vehiculo_activa");
+                var previa = conexion.setSavepoint();
+                datos.update("UPDATE estado SET nombre = 'en_curso' WHERE ambito = 'ENTREGA' AND nombre = 'EN_CURSO'");
+                ejecutarMigracionV5(conexion);
+
+                for (String tabla : List.of("reserva_pedido_activa", "reserva_vehiculo_activa")) {
+                    assertThat(datos.queryForList(
+                            "SELECT id_entrega FROM " + tabla + " WHERE id_entrega IN (?, ?, ?)",
+                            Integer.class, planificada, enCurso, finalizada))
+                            .containsExactlyInAnyOrder(planificada, enCurso);
+                }
+
+                conexion.rollback(previa);
+                datos.update("UPDATE parada SET nro_pedido = ? WHERE id_entrega = ?", PEDIDO_1, enCurso);
+                assertThatThrownBy(() -> ejecutarMigracionV5(conexion))
+                        .isInstanceOfSatisfying(SQLException.class, error -> {
+                            assertThat(error.getSQLState()).isEqualTo("23505");
+                            assertThat(error.getMessage()).contains("pk_reserva_pedido_activa");
+                        });
+            } finally {
+                conexion.rollback();
+            }
+        }
+    }
+
+    @Test
+    void migracionRevierteSiUnaEntregaIniciadaNoTieneHistorial() throws Exception {
+        altaVehiculo(OTRO_VEHICULO);
+        insertarEntregaPrevia(OTRO_VEHICULO, PEDIDO_2, "PLANIFICADO");
+        int entregaSinHistorial = db.queryForObject("""
+                INSERT INTO entrega(cod_matricula, fecha_inicio)
+                VALUES (?, CURRENT_TIMESTAMP) RETURNING id_entrega
+                """, Integer.class, MATRICULA);
+        insertarParadaPrevia(entregaSinHistorial, PEDIDO_1);
+
+        try (var conexion = DriverManager.getConnection(migratorUrl, migratorUser, migratorPassword)) {
+            conexion.setAutoCommit(false);
+            try {
+                var datos = new JdbcTemplate(new SingleConnectionDataSource(conexion, true));
+                datos.execute("DROP TABLE reserva_pedido_activa, reserva_vehiculo_activa");
+                var antesDeV5 = conexion.setSavepoint();
+
+                assertThatThrownBy(() -> ejecutarMigracionV5(conexion))
+                        .isInstanceOfSatisfying(SQLException.class, error -> {
+                            assertThat(error.getSQLState()).isEqualTo("P0001");
+                            assertThat(error.getMessage()).contains("entregas iniciadas sin fecha de fin y sin historial",
+                                    "Cantidad: 1.", "id_entrega afectado: " + entregaSinHistorial + ".");
+                        });
+
+                conexion.rollback(antesDeV5);
+                assertThat(datos.queryForObject("""
+                        SELECT to_regclass('reserva_vehiculo_activa') IS NULL
+                           AND to_regclass('reserva_pedido_activa') IS NULL
+                        """, Boolean.class)).isTrue();
+                assertThat(datos.queryForList("SELECT nro_pedido FROM parada WHERE id_entrega = ?",
+                        Integer.class, entregaSinHistorial)).containsExactly(PEDIDO_1);
+                assertThat(datos.queryForList("SELECT id_estado FROM historico_estado_entregas WHERE id_entrega = ?",
+                        Integer.class, entregaSinHistorial)).isEmpty();
+            } finally {
+                conexion.rollback();
+            }
+        }
+    }
+
+    private static void ejecutarMigracionV5(Connection conexion) throws IOException, SQLException {
+        var migracion = new ClassPathResource("db/migration/V5__reservas_activas_entrega.sql");
+        try (var sentencia = conexion.createStatement()) {
+            sentencia.execute(migracion.getContentAsString(StandardCharsets.UTF_8));
+        }
+    }
+
+    private int insertarEntregaPrevia(String matricula, int pedido, String estado) {
+        int id = db.queryForObject("INSERT INTO entrega(cod_matricula) VALUES (?) RETURNING id_entrega",
+                Integer.class, matricula);
+        db.update("""
+                INSERT INTO historico_estado_entregas(id_entrega, id_estado, fecha_inicio)
+                SELECT ?, id_estado, CURRENT_TIMESTAMP FROM estado WHERE ambito = 'ENTREGA' AND nombre = ?
+                """, id, estado);
+        insertarParadaPrevia(id, pedido);
+        return id;
+    }
+
+    private void insertarParadaPrevia(int idEntrega, int pedido) {
+        db.update("""
+                INSERT INTO parada(id_entrega, nro_pedido, id_direccion, id_estado, orden)
+                SELECT ?, ?, 81, id_estado, 1 FROM estado WHERE ambito = 'PARADA' AND nombre = 'PENDIENTE'
+                """, idEntrega, pedido);
+    }
+
+    private List<HttpResponse<String>> planificarEnParalelo(String primera, String segunda) throws Exception {
+        var pausa = new PausaSolicitudes(2);
+        STUB.pausaRuteo = pausa;
+        try (var ejecutor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var a = ejecutor.submit(() -> post(primera, OPERADOR));
+            var b = ejecutor.submit(() -> post(segunda, OPERADOR));
+            try {
+                assertThat(pausa.llegadas.await(8, TimeUnit.SECONDS))
+                        .as("ambas planificaciones superan la validación inicial").isTrue();
+            } finally {
+                pausa.continuar.countDown();
+            }
+            return List.of(a.get(15, TimeUnit.SECONDS), b.get(15, TimeUnit.SECONDS));
+        }
+    }
+
+    private void verificarColision(List<HttpResponse<String>> respuestas, String codigo) {
+        assertThat(respuestas).extracting(HttpResponse::statusCode).containsExactlyInAnyOrder(201, 409);
+        respuestas.stream().filter(respuesta -> respuesta.statusCode() == 201)
+                .forEach(this::verificarReservasConfirmadas);
+        var conflicto = respuestas.stream().filter(respuesta -> respuesta.statusCode() == 409).findFirst().orElseThrow();
+        assertThat(JSON.readTree(conflicto.body()).path("code").asText()).isEqualTo(codigo);
+    }
+
+    private void verificarReservasConfirmadas(HttpResponse<String> respuesta) {
+        assertThat(respuesta.statusCode()).as(respuesta.body()).isEqualTo(201);
+        var entrega = JSON.readTree(respuesta.body());
+        int idEntrega = entrega.path("idEntrega").asInt();
+        assertThat(db.queryForList("SELECT cod_matricula FROM reserva_vehiculo_activa WHERE id_entrega = ?",
+                String.class, idEntrega)).containsExactly(entrega.path("codMatricula").asText());
+        var pedidos = new ArrayList<Integer>();
+        entrega.path("paradas").forEach(parada -> pedidos.add(parada.path("nroPedido").asInt()));
+        assertThat(db.queryForList("SELECT nro_pedido FROM reserva_pedido_activa WHERE id_entrega = ?",
+                Integer.class, idEntrega)).containsExactlyInAnyOrderElementsOf(pedidos);
+    }
+
+    private void verificarFilasNuevas(Map<String, Object> antes, long entregas, long paradas) {
+        assertThat(conteos()).isEqualTo(Map.of(
+                "entregas", (long) antes.get("entregas") + entregas,
+                "paradas", (long) antes.get("paradas") + paradas,
+                "historico", (long) antes.get("historico") + entregas,
+                "reservas_vehiculos", (long) antes.get("reservas_vehiculos") + entregas,
+                "reservas_pedidos", (long) antes.get("reservas_pedidos") + paradas));
+    }
+
+    private String estadoVehiculo() {
+        return db.queryForObject("""
+                SELECT estado.nombre FROM vehiculo JOIN estado USING (id_estado) WHERE cod_matricula = ?
+                """, String.class, MATRICULA);
+    }
+
     private void rechazar(String solicitud, String rol, int estado, String codigo) throws Exception {
         var antes = conteos();
         var respuesta = post(solicitud, rol);
@@ -392,7 +705,9 @@ class PlanificacionHttpTest {
         return db.queryForMap("""
                 SELECT (SELECT count(*) FROM entrega) AS entregas,
                        (SELECT count(*) FROM parada) AS paradas,
-                       (SELECT count(*) FROM historico_estado_entregas) AS historico
+                       (SELECT count(*) FROM historico_estado_entregas) AS historico,
+                       (SELECT count(*) FROM reserva_vehiculo_activa) AS reservas_vehiculos,
+                       (SELECT count(*) FROM reserva_pedido_activa) AS reservas_pedidos
                 """);
     }
 
@@ -512,6 +827,7 @@ class PlanificacionHttpTest {
 
     private static final class Proveedores {
         final HttpServer servidor;
+        final ExecutorService ejecutor = Executors.newVirtualThreadPerTaskExecutor();
         final RSAKey firma;
         final List<String> geocodificadas = new CopyOnWriteArrayList<>();
         final List<Map<String, String>> clima = new CopyOnWriteArrayList<>();
@@ -524,6 +840,8 @@ class PlanificacionHttpTest {
         volatile Escenario escenario;
         volatile boolean fallarConfirmacionEntrega;
         volatile int deposito;
+        volatile PausaSolicitudes pausaRuteo;
+        final AtomicReference<PausaSolicitudes> pausaPrimerInicio = new AtomicReference<>();
 
         Proveedores() {
             try {
@@ -537,6 +855,7 @@ class PlanificacionHttpTest {
                 servidor.createContext("/search", this::geocodificar);
                 servidor.createContext("/trip/v1/driving/", this::rutear);
                 servidor.createContext("/v1/forecast", this::pronostico);
+                servidor.setExecutor(ejecutor);
                 servidor.start();
             } catch (Exception e) {
                 throw new IllegalStateException(e);
@@ -573,6 +892,8 @@ class PlanificacionHttpTest {
             fallarConfirmacionEntrega = false;
             autorizacionTecnica = null;
             osrm = null;
+            pausaRuteo = null;
+            pausaPrimerInicio.set(null);
         }
 
         void pedidos(HttpExchange ex) {
@@ -591,6 +912,11 @@ class PlanificacionHttpTest {
                     confirmacionesPedidos.add(nroPedido + ":" + idEntrega + ":" + codParada + ":" + clave);
                     estadosPedidos.put(nroPedido, "ENTREGADO");
                     responder(ex, 200, "{\"nroPedido\":" + nroPedido + ",\"estado\":\"ENTREGADO\"}");
+                    return;
+                }
+                var pausa = pausaPrimerInicio.getAndSet(null);
+                if (pausa != null && !pausa.esperar()) {
+                    responder(ex, 503, "{}");
                     return;
                 }
                 iniciosPedidos.add(nroPedido + ":" + idEntrega + ":" + codParada + ":" + clave);
@@ -643,12 +969,18 @@ class PlanificacionHttpTest {
         }
 
         void rutear(HttpExchange ex) {
-            osrm = ex.getRequestURI().getPath();
+            String ruta = ex.getRequestURI().getPath();
+            osrm = ruta;
+            var pausa = pausaRuteo;
+            if (pausa != null && !pausa.esperar()) {
+                responder(ex, 503, "{}");
+                return;
+            }
             if (escenario == Escenario.OSRM_CAIDO) {
                 responder(ex, 503, "{}");
                 return;
             }
-            boolean multiples = osrm.chars().filter(c -> c == ';').count() == 2;
+            boolean multiples = ruta.chars().filter(c -> c == ';').count() == 2;
             String indices = multiples ? "0,2,1" : "0,1";
             if (escenario == Escenario.OSRM_INVALIDO) indices = "0,1,1";
             var waypoints = List.of(indices.split(",")).stream()
@@ -711,6 +1043,25 @@ class PlanificacionHttpTest {
                 ex.getResponseBody().write(bytes);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
+            }
+        }
+    }
+
+    private static final class PausaSolicitudes {
+        final CountDownLatch llegadas;
+        final CountDownLatch continuar = new CountDownLatch(1);
+
+        PausaSolicitudes(int solicitudes) {
+            llegadas = new CountDownLatch(solicitudes);
+        }
+
+        boolean esperar() {
+            llegadas.countDown();
+            try {
+                return continuar.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
             }
         }
     }

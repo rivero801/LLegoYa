@@ -28,17 +28,19 @@ class EntregaEstadoServiceTest {
     @Mock EstadoRepository estados;
     @Mock ParadaRepository paradas;
     @Mock VehiculoRepository vehiculos;
+    @Mock ReservaActivaRepository reservas;
     @Mock NotificadorInicioRutaPedidos notificadorInicioRutaPedidos;
     EntregaEstadoService service;
 
     @BeforeEach void setUp() {
-        service = new EntregaEstadoService(entregas, historicos, estados, paradas, vehiculos,
+        service = new EntregaEstadoService(entregas, historicos, estados, paradas, vehiculos, reservas,
                 new ConsultaEntregaMapper(), notificadorInicioRutaPedidos);
     }
 
     @Test void iniciaEntregaPlanificadaYRegistraFechasEstados() {
         Entrega entrega = entrega("PLANIFICADO", "DISPONIBLE");
         when(entregas.findById(1)).thenReturn(Optional.of(entrega));
+        simularBloqueoVehiculo(entrega);
         when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1))
                 .thenReturn(Optional.of(entrega.getHistoricos().getFirst()));
         when(estados.findByNombreAndAmbito("EN_CURSO", "ENTREGA"))
@@ -59,9 +61,33 @@ class EntregaEstadoServiceTest {
         verify(notificadorInicioRutaPedidos).iniciarRuta(101, 1, 501);
     }
 
+    @Test void rechazaUnInicioTardioSiLaEntregaYaCerroDuranteLaNotificacion() {
+        Entrega entrega = entrega("PLANIFICADO", "DISPONIBLE");
+        Entrega finalizada = entrega("FINALIZADO", "DISPONIBLE");
+        when(entregas.findById(1)).thenReturn(Optional.of(entrega));
+        simularBloqueoVehiculo(entrega);
+        when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1))
+                .thenReturn(Optional.of(entrega.getHistoricos().getFirst()), Optional.of(finalizada.getHistoricos().getFirst()));
+        when(estados.findByNombreAndAmbito("EN_CURSO", "ENTREGA"))
+                .thenReturn(Optional.of(estado("EN_CURSO", "ENTREGA")));
+        when(estados.findByNombreAndAmbito("EN_VIAJE", "VEHICULO"))
+                .thenReturn(Optional.of(estado("EN_VIAJE", "VEHICULO")));
+        when(paradas.findByEntrega_IdEntregaOrderByOrdenAsc(1)).thenReturn(List.of(parada(101, 501)));
+
+        assertThatThrownBy(() -> service.iniciar(1)).isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+
+        verify(notificadorInicioRutaPedidos).iniciarRuta(101, 1, 501);
+        verify(historicos, never()).save(any());
+        verify(vehiculos, never()).save(any());
+        verify(entregas, never()).save(any());
+        verifyNoInteractions(reservas);
+    }
+
     @Test void noFinalizaEntregaConParadasPendientes() {
         Entrega entrega = entrega("EN_CURSO", "EN_VIAJE");
         when(entregas.findById(1)).thenReturn(Optional.of(entrega));
+        simularBloqueoVehiculo(entrega);
         when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1))
                 .thenReturn(Optional.of(entrega.getHistoricos().getFirst()));
         when(paradas.findByEntrega_IdEntregaOrderByOrdenAsc(1)).thenReturn(List.of(parada("PENDIENTE")));
@@ -74,7 +100,8 @@ class EntregaEstadoServiceTest {
         assertThat(entrega.getVehiculo().getEstado().getNombre()).isEqualTo("EN_VIAJE");
         verify(entregas, never()).save(any());
         verify(historicos, never()).save(any());
-        verifyNoInteractions(vehiculos);
+        verify(vehiculos, never()).save(any());
+        verifyNoInteractions(reservas);
     }
 
     @Test void noIniciaEntregaPlanificadaSiSuVehiculoEstaEnMantenimiento() {
@@ -120,6 +147,7 @@ class EntregaEstadoServiceTest {
     @Test void finalizaCuandoTodasLasParadasSonFinales() {
         Entrega entrega = entrega("EN_CURSO", "EN_VIAJE");
         when(entregas.findById(1)).thenReturn(Optional.of(entrega));
+        simularBloqueoVehiculo(entrega);
         when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1))
                 .thenReturn(Optional.of(entrega.getHistoricos().getFirst()));
         when(paradas.findByEntrega_IdEntregaOrderByOrdenAsc(1)).thenReturn(List.of(parada("ENTREGADA"), parada("FALLIDA")));
@@ -138,11 +166,13 @@ class EntregaEstadoServiceTest {
         assertThat(finalizada.getVehiculo().getEstado().getNombre()).isEqualTo("DISPONIBLE");
         verify(historicos, times(2)).save(any());
         verify(vehiculos).save(entrega.getVehiculo());
+        verify(reservas).liberarPorEntrega(1);
     }
 
     @Test void finalizaEnviandoVehiculoAMantenimiento() {
         Entrega entrega = entrega("EN_CURSO", "EN_VIAJE");
         when(entregas.findById(1)).thenReturn(Optional.of(entrega));
+        simularBloqueoVehiculo(entrega);
         when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1))
                 .thenReturn(Optional.of(entrega.getHistoricos().getFirst()));
         when(paradas.findByEntrega_IdEntregaOrderByOrdenAsc(1)).thenReturn(List.of(parada("ENTREGADA")));
@@ -163,6 +193,7 @@ class EntregaEstadoServiceTest {
     @Test void rechazaEntregaSinParadasYNoPersisteCambios() {
         Entrega entrega = entrega("EN_CURSO", "EN_VIAJE");
         when(entregas.findById(1)).thenReturn(Optional.of(entrega));
+        simularBloqueoVehiculo(entrega);
         when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1))
                 .thenReturn(Optional.of(entrega.getHistoricos().getFirst()));
         when(paradas.findByEntrega_IdEntregaOrderByOrdenAsc(1)).thenReturn(List.of());
@@ -171,7 +202,8 @@ class EntregaEstadoServiceTest {
         assertThat(entrega.getFechaFin()).isNull();
         assertThat(entrega.getEstadoActual().getNombre()).isEqualTo("EN_CURSO");
         assertThat(entrega.getVehiculo().getEstado().getNombre()).isEqualTo("EN_VIAJE");
-        verifyNoInteractions(vehiculos);
+        verify(vehiculos, never()).save(any());
+        verifyNoInteractions(reservas);
         verify(entregas, never()).save(any());
         verify(historicos, never()).save(any());
     }
@@ -179,6 +211,7 @@ class EntregaEstadoServiceTest {
     @Test void rechazaEntregaFinalizadaYVehiculoQueNoEstaEnViaje() {
         Entrega finalizada = entrega("FINALIZADO", "DISPONIBLE");
         when(entregas.findById(1)).thenReturn(Optional.of(finalizada));
+        simularBloqueoVehiculo(finalizada);
         when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1))
                 .thenReturn(Optional.of(finalizada.getHistoricos().getFirst()));
         assertThatThrownBy(() -> service.finalizar(1)).isInstanceOf(BusinessException.class);
@@ -186,6 +219,7 @@ class EntregaEstadoServiceTest {
 
         Entrega inconsistent = entrega("EN_CURSO", "DISPONIBLE");
         when(entregas.findById(2)).thenReturn(Optional.of(inconsistent));
+        simularBloqueoVehiculo(inconsistent);
         when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(2))
                 .thenReturn(Optional.of(inconsistent.getHistoricos().getFirst()));
         assertThatThrownBy(() -> service.finalizar(2)).isInstanceOf(BusinessException.class);
@@ -211,6 +245,7 @@ class EntregaEstadoServiceTest {
     @Test void rechazaCerrarEntregaQueNoFueIniciada() {
         Entrega planificada = entrega("PLANIFICADO", "DISPONIBLE");
         when(entregas.findById(1)).thenReturn(Optional.of(planificada));
+        simularBloqueoVehiculo(planificada);
         when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1))
                 .thenReturn(Optional.of(planificada.getHistoricos().getFirst()));
         assertThatThrownBy(() -> service.finalizar(1)).isInstanceOf(BusinessException.class)
@@ -225,6 +260,11 @@ class EntregaEstadoServiceTest {
         assertThatThrownBy(() -> service.iniciar(1)).isInstanceOf(BusinessException.class);
         when(entregas.findById(99)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.iniciar(99)).isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    private void simularBloqueoVehiculo(Entrega entrega) {
+        Vehiculo vehiculo = entrega.getVehiculo();
+        when(vehiculos.findWithLockByCodMatricula(vehiculo.getCodMatricula())).thenReturn(Optional.of(vehiculo));
     }
 
     private static Entrega entrega(String estadoEntrega, String estadoVehiculo) {

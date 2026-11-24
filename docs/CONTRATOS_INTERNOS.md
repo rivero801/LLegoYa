@@ -158,7 +158,7 @@ La consulta por lote forma parte obligatoria del contrato interno para que `entr
 ### 2.3. Contrato de Planificación y Reserva (`POST /entregas`)
 
 #### Alcance en T04 respecto a la reserva de pedidos
-`PEDIDO` no incorpora un estado intermedio `RESERVADO` en `pedidos-service`; permanece en `PENDIENTE` hasta que la entrega inicia recorrido (`EN_RUTA`). Por lo tanto, **no existe un endpoint separado de reserva en `pedidos-service`**. La reserva se materializa atómicamente en `entregas-service` durante **`POST /entregas`** al persistir la `ENTREGA` en estado `PLANIFICADO` y crear sus `PARADA`s en `PENDIENTE` con `nro_Pedido` e `id_Direccion`, bloqueando por **RN07** que cualquiera de esos pedidos pueda volver a planificarse en otra entrega activa.
+`PEDIDO` permanece en `PENDIENTE` hasta que la entrega inicia recorrido (`EN_RUTA`). Durante **`POST /entregas`**, `entregas-service` registra las reservas exclusivas de cada pedido y del vehículo en la misma transacción que la entrega `PLANIFICADO`, su historial y sus paradas `PENDIENTE`. Las reservas se liberan al confirmar el cierre de la entrega.
 
 - **Endpoint:** `POST /entregas` (expuesto en `entregas-service` y enrutado por `api-gateway`)
 - **Roles aceptados:** `OPERADOR_LOGISTICO`
@@ -342,7 +342,7 @@ Todos los comandos `PATCH` internos incluyen:
 2. Invoca el endpoint obligatorio por lote `GET /pedidos?ids=...` en `pedidos-service`.
 3. Valida: existencia de todos los IDs, estado `PENDIENTE`, mismo `id_Deposito` que el vehículo (**RN07**), ausencia de paradas activas en entregas `PLANIFICADO`/`EN_CURSO` (**RN07**) y suma de `peso`/`volumen` dentro de la capacidad del vehículo (**RN06**).
 4. Geocodifica direcciones (`direccionDestino` con Nominatim), calcula ruta óptima (OSRM) y verifica clima apto (Open-Meteo, **RN02**).
-5. Persiste localmente en transacción `ENTREGA` (`PLANIFICADO`) y `PARADA`s (`PENDIENTE`), almacenando en cada parada el `nro_Pedido`, el `id_Direccion` de destino tomado de `PEDIDO.id_Direccion` (`direccionDestino.idDireccion`) y su `orden` de visita, materializando así la reserva.
+5. Persiste en una sola transacción la entrega `PLANIFICADO`, su historial, las paradas `PENDIENTE` y las reservas exclusivas. Cada parada guarda el `nro_Pedido`, el `id_Direccion` de destino (`direccionDestino.idDireccion`) y su `orden` de visita.
 
 ### 3.2. Inicio de Entrega (`PATCH /entregas/{id}/inicio`)
 1. `entregas-service` verifica `ENTREGA == PLANIFICADO` y `VEHICULO == DISPONIBLE`.
@@ -363,4 +363,4 @@ Todos los comandos `PATCH` internos incluyen:
 | **`pedidos-service` no responde al planificar (`POST /entregas`)** | Timeouts acotados (`connectTimeout = 2s`, `readTimeout = 5s`). No se persiste ninguna entrega ni parada; retorna `503 Service Unavailable`. |
 | **Falla parcial al iniciar recorrido (`PATCH /entregas/{id}/inicio`)** | Si falla la llamada en el segundo pedido, `entregas-service` mantiene `ENTREGA` en `PLANIFICADO` y `VEHICULO` en `DISPONIBLE`. Al reintentar el inicio, el primer pedido responde `200 OK` por idempotencia y se completa el segundo. |
 | **Corte de red al resolver parada (`PATCH /paradas/{id}/...`)** | `entregas-service` ejecuta hasta **2 reintentos** con backoff corto (`300 ms`, `600 ms`) usando la misma clave `codParada`. Si persiste el fallo, la parada queda en `PENDIENTE` y devuelve `503 Service Unavailable` al repartidor. Si `pedidos-service` ya había procesado el intento antes del corte, el reintento posterior es idempotente y no duplica `cant_Intentos_Fallidos`. |
-| **Planificación concurrente del mismo pedido** | Validación transaccional en `entregas-service` antes de insertar paradas: si `nro_Pedido` ya figura en una entrega `PLANIFICADO` o `EN_CURSO`, rechaza la segunda solicitud con `409 Conflict`. |
+| **Planificación concurrente del mismo pedido o vehículo** | Las restricciones de las reservas activas en `entregas-service` permiten confirmar una sola planificación por recurso. La operación competidora se revierte y devuelve `409 Conflict` con `PEDIDO_YA_COMPROMETIDO` o `VEHICULO_NO_DISPONIBLE`. |

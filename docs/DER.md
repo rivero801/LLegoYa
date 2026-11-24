@@ -1,6 +1,6 @@
 # DER de LlegoYa
 
-Este diagrama corrige la relación entre `PEDIDO` y `PARADA` para conservar el historial de cada visita. Las cardinalidades y campos fuera de esta relación reflejan el DER recibido como contexto.
+Este diagrama conserva el historial de visitas en la relación entre `PEDIDO` y `PARADA` e incluye las reservas activas que gestiona Entregas.
 
 ```mermaid
 erDiagram
@@ -21,6 +21,10 @@ erDiagram
     VEHICULO ||--o{ ENTREGA : realiza
     ENTREGA ||--o{ PARADA : contiene
     PEDIDO ||--o{ PARADA : se_entrega_en
+    ENTREGA ||--o{ RESERVA_PEDIDO_ACTIVA : reserva
+    ENTREGA ||--o| RESERVA_VEHICULO_ACTIVA : reserva
+    VEHICULO ||--o| RESERVA_VEHICULO_ACTIVA : tiene
+    PEDIDO ||..o| RESERVA_PEDIDO_ACTIVA : tiene
 
     ESTADO {
         Integer id_Estado PK
@@ -92,6 +96,16 @@ erDiagram
         Double duracion_Tramo_Segundos
     }
 
+    RESERVA_PEDIDO_ACTIVA {
+        Integer nro_Pedido PK
+        Integer id_Entrega FK
+    }
+
+    RESERVA_VEHICULO_ACTIVA {
+        String cod_Matricula PK, FK
+        Integer id_Entrega FK
+    }
+
     HISTORICO_ESTADO_PEDIDO {
         Integer id_HistoricoEstado PK
         Integer nro_Pedido FK
@@ -116,7 +130,7 @@ erDiagram
 - `PARADA.nro_Pedido` no es único. Si Pedido y Entregas usan bases separadas, esta columna es una referencia lógica, no una clave foránea física entre bases.
 - Cada `PEDIDO` referencia exactamente una dirección de destino mediante `PEDIDO.id_Direccion`; una dirección puede ser destino de varios pedidos.
 - `PARADA.id_Direccion` registra la dirección de destino usada por ese intento y corresponde a `PEDIDO.id_Direccion`. Si Pedido y Entregas usan bases separadas, es una referencia lógica a una dirección propiedad de `pedidos-service`, no una clave foránea física entre bases.
-- Que un pedido no pueda estar asignado a dos entregas activas simultáneamente se valida como regla de negocio al planificar; no se impone con unicidad global sobre `nro_Pedido`.
+- `reserva_pedido_activa` usa `nro_pedido` como clave primaria y referencia la entrega que lo tiene asignado. La relación con `PEDIDO` es lógica entre servicios. `reserva_vehiculo_activa` usa `cod_matricula` como clave primaria y referencia el vehículo y su entrega. Cada fila representa una reserva en una entrega `PLANIFICADO` o `EN_CURSO`. Al finalizar, se eliminan las reservas y el historial de asignaciones se conserva en las entregas y paradas.
 - `cant_Intentos_Fallidos` cuenta resultados fallidos confirmados, no el número total de paradas. Una misma operación repetida no debe incrementar el contador dos veces.
 
 ## Ejemplo de tres intentos conservados
