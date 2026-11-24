@@ -181,22 +181,24 @@ class PedidoWriterT19Test {
     }
 
     @Test
-    void reintentoDeEntregaConOtraParadaOFechaEsConflicto() {
+    void reintentoConOtraParadaEsConflictoPeroOtraFechaEsIdempotente() {
         Pedido pedido = pedidoEntregado();
         ComandoPedidoAplicado previo = comandoEntrega(pedido, 501, 70, CLAVE_ENTREGA, FECHA_ENTREGA);
         when(comandos.findByPedido_NroPedidoAndTipo(42, ComandoPedidoAplicado.TIPO_ENTREGA))
                 .thenReturn(Optional.of(previo));
+        when(pedidos.findWithLockByNroPedido(42)).thenReturn(Optional.of(pedido));
 
         assertThatThrownBy(() -> writer.confirmarEntrega(42, 70, 502,
                 FECHA_ENTREGA, "parada-502-entrega"))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(error -> assertThat(((BusinessException) error).getStatus())
                         .isEqualTo(HttpStatus.CONFLICT));
-        assertThatThrownBy(() -> writer.confirmarEntrega(42, 70, 501,
-                FECHA_ENTREGA.plusSeconds(1), CLAVE_ENTREGA))
-                .isInstanceOf(BusinessException.class)
-                .satisfies(error -> assertThat(((BusinessException) error).getStatus())
-                        .isEqualTo(HttpStatus.CONFLICT));
+        var reintento = writer.confirmarEntrega(42, 70, 501,
+                FECHA_ENTREGA.plusSeconds(1), CLAVE_ENTREGA);
+        assertThat(reintento.estado()).isEqualTo("ENTREGADO");
+        assertThat(pedido.getHistoricos()).hasSize(2);
+        verify(pedidos, never()).save(any(Pedido.class));
+        verify(comandos, never()).save(any(ComandoPedidoAplicado.class));
     }
 
     @Test

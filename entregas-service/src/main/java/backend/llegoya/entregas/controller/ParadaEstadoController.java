@@ -1,7 +1,11 @@
 package backend.llegoya.entregas.controller;
 
 import backend.llegoya.entregas.dto.RegistrarFalloParadaRequest;
+import backend.llegoya.entregas.dto.ParadaConsultaDTO;
 import backend.llegoya.entregas.service.ParadaEstadoService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,10 +26,17 @@ public class ParadaEstadoController {
     }
 
     @PatchMapping("/{id}/entrega")
-    @PreAuthorize("hasRole('REPARTIDOR')")
+    @PreAuthorize("hasAnyRole('REPARTIDOR', 'OPERADOR_LOGISTICO')")
     @ResponseStatus(HttpStatus.OK)
-    public void registrarEntrega(@PathVariable Integer id) {
-        paradaEstadoService.registrarEntrega(id);
+    @Operation(summary = "Registrar una entrega exitosa", description = "Confirma el pedido en pedidos-service y marca la parada como entregada de forma idempotente.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Entrega exitosa registrada o reintento idempotente"),
+            @ApiResponse(responseCode = "404", description = "Parada o pedido inexistente"),
+            @ApiResponse(responseCode = "409", description = "Estado incompatible con una entrega exitosa"),
+            @ApiResponse(responseCode = "503", description = "No se pudo confirmar la entrega en pedidos-service")
+    })
+    public ParadaConsultaDTO registrarEntrega(@PathVariable Integer id) {
+        return paradaEstadoService.registrarEntrega(id);
     }
 
     @PatchMapping("/{id}/fallo")

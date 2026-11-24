@@ -277,6 +277,45 @@ class PlanificacionHttpTest {
     }
 
     @Test
+    void entregaExitosaOrquestaPedidoYEsIdempotenteInclusoTrasFalloRemoto() throws Exception {
+        var planificada = JSON.readTree(post(solicitud(MATRICULA, PEDIDO_1), OPERADOR).body());
+        int idEntrega = planificada.path("idEntrega").asInt();
+        int codParada = planificada.path("paradas").get(0).path("codParada").asInt();
+        assertThat(patch("/entregas/" + idEntrega + "/inicio", null, "REPARTIDOR").statusCode()).isEqualTo(200);
+
+        STUB.fallarConfirmacionEntrega = true;
+        var falloRemoto = patch("/paradas/" + codParada + "/entrega", null, OPERADOR);
+        assertThat(falloRemoto.statusCode()).isEqualTo(503);
+        assertThat(db.queryForObject("""
+                SELECT estado.nombre FROM parada JOIN estado USING (id_estado) WHERE cod_parada = ?
+                """, String.class, codParada)).isEqualTo("PENDIENTE");
+        assertThat(db.queryForObject("SELECT fecha_resolucion FROM parada WHERE cod_parada = ?",
+                LocalDateTime.class, codParada)).isNull();
+        assertThat(STUB.estadosPedidos).containsEntry(PEDIDO_1, "EN_RUTA");
+
+        STUB.fallarConfirmacionEntrega = false;
+        var exitosa = patch("/paradas/" + codParada + "/entrega", null, OPERADOR);
+        assertThat(exitosa.statusCode()).isEqualTo(200);
+        var dto = JSON.readTree(exitosa.body());
+        assertThat(dto.path("estado").asText()).isEqualTo("ENTREGADA");
+        assertThat(dto.path("fechaResolucion").isTextual()).isTrue();
+        assertThat(db.queryForObject("""
+                SELECT estado.nombre FROM parada JOIN estado USING (id_estado) WHERE cod_parada = ?
+                """, String.class, codParada)).isEqualTo("ENTREGADA");
+        assertThat(db.queryForObject("SELECT fecha_resolucion FROM parada WHERE cod_parada = ?",
+                LocalDateTime.class, codParada)).isNotNull();
+        assertThat(STUB.estadosPedidos).containsEntry(PEDIDO_1, "ENTREGADO");
+        assertThat(STUB.confirmacionesPedidos).singleElement().satisfies(confirmacion ->
+                assertThat(confirmacion).contains(":" + idEntrega + ":" + codParada
+                        + ":parada-" + codParada + "-entrega"));
+
+        var duplicada = patch("/paradas/" + codParada + "/entrega", null, OPERADOR);
+        assertThat(duplicada.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(duplicada.body()).path("estado").asText()).isEqualTo("ENTREGADA");
+        assertThat(STUB.confirmacionesPedidos).hasSize(1);
+    }
+
+    @Test
     void cierreActualizaEntregaVehiculoYRespetaRolesYMantenimiento() throws Exception {
         var planificada = JSON.readTree(post(solicitud(MATRICULA, PEDIDO_1), OPERADOR).body());
         int idEntrega = planificada.path("idEntrega").asInt();
@@ -294,10 +333,24 @@ class PlanificacionHttpTest {
         var finalizada = JSON.readTree(respuesta.body());
         assertThat(finalizada.path("estado").asText()).isEqualTo("FINALIZADO");
         assertThat(finalizada.path("fechaFin").isTextual()).isTrue();
-        assertThat(db.queryForObject("""
-                SELECT estado.nombre FROM historico_estado_entregas h JOIN estado USING (id_estado)
-                WHERE h.id_entrega = ? AND h.fecha_fin IS NULL
-                """, String.class, idEntrega)).isEqualTo("FINALIZADO");
+        record Intervalo(String estado, LocalDateTime inicio, LocalDateTime fin) {}
+        var historial = db.query("""
+                SELECT estado.nombre, h.fecha_inicio, h.fecha_fin
+                FROM historico_estado_entregas h JOIN estado USING (id_estado)
+                WHERE h.id_entrega = ?
+                ORDER BY h.fecha_inicio, h.id_historico_estado
+                """, (fila, indice) -> new Intervalo(fila.getString("nombre"),
+                fila.getObject("fecha_inicio", LocalDateTime.class),
+                fila.getObject("fecha_fin", LocalDateTime.class)), idEntrega);
+        assertThat(historial).extracting(Intervalo::estado)
+                .containsExactly("PLANIFICADO", "EN_CURSO", "FINALIZADO");
+        assertThat(historial).allSatisfy(intervalo -> assertThat(intervalo.inicio()).isNotNull());
+        assertThat(historial.get(0).fin()).isEqualTo(historial.get(1).inicio());
+        assertThat(historial.get(1).fin()).isEqualTo(historial.get(2).inicio());
+        assertThat(historial.get(0).inicio()).isBeforeOrEqualTo(historial.get(0).fin());
+        assertThat(historial.get(1).inicio()).isBeforeOrEqualTo(historial.get(1).fin());
+        assertThat(historial).filteredOn(intervalo -> intervalo.fin() == null)
+                .containsExactly(historial.get(2));
         assertThat(db.queryForObject("""
                 SELECT estado.nombre FROM vehiculo JOIN estado USING (id_estado) WHERE cod_matricula = ?
                 """, String.class, MATRICULA)).isEqualTo("EN_MANTENIMIENTO");
@@ -459,10 +512,12 @@ class PlanificacionHttpTest {
         final List<Map<String, String>> clima = new CopyOnWriteArrayList<>();
         final List<String> consultasPedidos = new CopyOnWriteArrayList<>();
         final List<String> iniciosPedidos = new CopyOnWriteArrayList<>();
+        final List<String> confirmacionesPedidos = new CopyOnWriteArrayList<>();
         final Map<Integer, String> estadosPedidos = new ConcurrentHashMap<>();
         volatile String autorizacionTecnica;
         volatile String osrm;
         volatile Escenario escenario;
+        volatile boolean fallarConfirmacionEntrega;
         volatile int deposito;
 
         Proveedores() {
@@ -508,7 +563,9 @@ class PlanificacionHttpTest {
             clima.clear();
             consultasPedidos.clear();
             iniciosPedidos.clear();
+            confirmacionesPedidos.clear();
             estadosPedidos.clear();
+            fallarConfirmacionEntrega = false;
             autorizacionTecnica = null;
             osrm = null;
         }
@@ -521,6 +578,16 @@ class PlanificacionHttpTest {
                 int idEntrega = comando.path("idEntrega").asInt();
                 int codParada = comando.path("codParada").asInt();
                 String clave = ex.getRequestHeaders().getFirst("X-Idempotency-Key");
+                if (ex.getRequestURI().getPath().endsWith("/entrega")) {
+                    if (fallarConfirmacionEntrega) {
+                        responder(ex, 503, "{}");
+                        return;
+                    }
+                    confirmacionesPedidos.add(nroPedido + ":" + idEntrega + ":" + codParada + ":" + clave);
+                    estadosPedidos.put(nroPedido, "ENTREGADO");
+                    responder(ex, 200, "{\"nroPedido\":" + nroPedido + ",\"estado\":\"ENTREGADO\"}");
+                    return;
+                }
                 iniciosPedidos.add(nroPedido + ":" + idEntrega + ":" + codParada + ":" + clave);
                 estadosPedidos.put(nroPedido, "EN_RUTA");
                 responder(ex, 200, "{\"nroPedido\":" + nroPedido + ",\"estado\":\"EN_RUTA\"}");
