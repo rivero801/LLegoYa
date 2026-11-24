@@ -1,37 +1,42 @@
 package backend.llegoya.entregas.repository;
 
-import backend.llegoya.entregas.entity.*;
-import backend.llegoya.entregas.entity.enums.EstadoEntrega;
-import backend.llegoya.entregas.entity.enums.EstadoParada;
-import backend.llegoya.entregas.entity.enums.EstadoVehiculo;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.transaction.annotation.Transactional;
-
-import java.net.InetSocketAddress;
-import java.net.Socket;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Transactional;
+
+import backend.llegoya.commons.exception.BusinessException;
+import backend.llegoya.entregas.entity.Deposito;
+import backend.llegoya.entregas.entity.Direccion;
+import backend.llegoya.entregas.entity.Entrega;
+import backend.llegoya.entregas.entity.Estado;
+import backend.llegoya.entregas.entity.HistoricoEstadoEntrega;
+import backend.llegoya.entregas.entity.Parada;
+import backend.llegoya.entregas.entity.Vehiculo;
+import backend.llegoya.entregas.entity.enums.EstadoEntrega;
+import backend.llegoya.entregas.entity.enums.EstadoParada;
+import backend.llegoya.entregas.entity.enums.EstadoVehiculo;
+import backend.llegoya.entregas.service.VehiculoService;
+import jakarta.persistence.EntityManager;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Transactional
-@EnabledIf("isPostgresRunning")
 class EntregasRepositoryTests {
-
-    static boolean isPostgresRunning() {
-        try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress("127.0.0.1", 5432), 500);
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
-    }
 
     @Autowired
     private DireccionRepository direccionRepository;
@@ -55,7 +60,10 @@ class EntregasRepositoryTests {
     private HistoricoEstadoEntregaRepository historicoEstadoEntregaRepository;
 
     @Autowired
-    private backend.llegoya.entregas.service.VehiculoService vehiculoService;
+    private VehiculoService vehiculoService;
+
+    @Autowired
+    private EntityManager entityManager;
 
     private Estado estadoVehiculoDisponible;
     private Estado estadoVehiculoEnViaje;
@@ -292,5 +300,94 @@ class EntregasRepositoryTests {
                     () -> vehiculoService.obtenerDisponibleParaAsignacion(matricula));
             assertEquals("VEHICULO_NO_DISPONIBLE", error.getCode());
         }
+    }
+
+    @Test
+    void cuentaPendientesSoloDeLaEntregaConsultada() {
+        Vehiculo vehiculo = vehiculoRepository.save(new Vehiculo("AT391AA", depositoCentral,
+                estadoVehiculoDisponible, 1200.0, 8.0));
+        Entrega entrega = entregaRepository.save(new Entrega(vehiculo, null, null));
+        Entrega otra = entregaRepository.save(new Entrega(vehiculo, null, null));
+        paradaRepository.save(new Parada(entrega, 391, idDireccionDestino, estadoParadaFallida, 1));
+        paradaRepository.save(new Parada(otra, 392, idDireccionDestino, estadoParadaPendiente, 1));
+
+        assertEquals(0L, paradaRepository.countByEntregaIdAndEstadoNombre(entrega.getIdEntrega(), "PENDIENTE"));
+
+        paradaRepository.save(new Parada(entrega, 393, idDireccionDestino, estadoParadaPendiente, 2));
+        assertEquals(1L, paradaRepository.countByEntregaIdAndEstadoNombre(entrega.getIdEntrega(), "PENDIENTE"));
+    }
+
+    @Test
+    void filtrosDeParadasAplicanEntregaEstadoYPedidoEnConjunto() {
+        Vehiculo vehiculo = vehiculoRepository.save(new Vehiculo("AT392AA", depositoCentral,
+                estadoVehiculoDisponible, 1200.0, 8.0));
+        Entrega entrega = entregaRepository.save(new Entrega(vehiculo, null, null));
+        Entrega otra = entregaRepository.save(new Entrega(vehiculo, null, null));
+        // Las direcciones de parada pertenecen a Pedidos y se guardan como referencias lógicas.
+        int idDireccionRemota = Integer.MAX_VALUE;
+        Parada buscada = paradaRepository.save(new Parada(entrega, 394, idDireccionRemota, estadoParadaPendiente, 1));
+        paradaRepository.save(new Parada(entrega, 396, idDireccionDestino, estadoParadaFallida, 2));
+        paradaRepository.save(new Parada(entrega, 395, idDireccionDestino, estadoParadaPendiente, 3));
+        paradaRepository.save(new Parada(otra, 394, idDireccionDestino, estadoParadaPendiente, 1));
+        entityManager.flush();
+        entityManager.clear();
+
+        List<Parada> resultado = paradaRepository.findByFiltros(entrega.getIdEntrega(), "pendiente", 394);
+        assertThat(resultado).extracting(Parada::getCodParada).containsExactly(buscada.getCodParada());
+        assertEquals(idDireccionRemota, resultado.getFirst().getIdDireccion());
+        assertTrue(paradaRepository.findByFiltros(entrega.getIdEntrega(), "FALLIDA", 394).isEmpty());
+    }
+
+    @Test
+    void postgresProtegeLaRelacionEntreVehiculoYEntregaHistorica() {
+        Vehiculo vehiculo = vehiculoRepository.save(new Vehiculo("AT393AA", depositoCentral,
+                estadoVehiculoDisponible, 1200.0, 8.0));
+        LocalDateTime fin = LocalDateTime.now();
+        Entrega entrega = entregaRepository.save(new Entrega(vehiculo, fin.minusMinutes(1), fin));
+        historicoEstadoEntregaRepository.save(new HistoricoEstadoEntrega(entrega, estadoEntregaFinalizado, fin, null));
+        entityManager.flush();
+        entityManager.clear();
+
+        var error = assertThrows(DataIntegrityViolationException.class,
+                () -> vehiculoRepository.deleteAllByIdInBatch(List.of(vehiculo.getCodMatricula())));
+        assertThat(error.getMostSpecificCause()).isInstanceOfSatisfying(SQLException.class,
+                causa -> assertEquals("23503", causa.getSQLState()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"AT394AA", "at394aa", " At394aA "})
+    void postgresRechazaMantenimientoDeVehiculoComprometidoConCualquierVariante(String matricula) {
+        Vehiculo vehiculo = vehiculoRepository.save(new Vehiculo("AT394AA", depositoCentral,
+                estadoVehiculoDisponible, 1200.0, 8.0));
+        Entrega entrega = entregaRepository.save(new Entrega(vehiculo, null, null));
+        historicoEstadoEntregaRepository.save(new HistoricoEstadoEntrega(entrega, estadoEntregaPlanificado,
+                LocalDateTime.now(), null));
+        entityManager.flush();
+        entityManager.clear();
+
+        var error = assertThrows(BusinessException.class,
+                () -> vehiculoService.cambiarEstado(matricula, EstadoVehiculo.EN_MANTENIMIENTO));
+        assertEquals(HttpStatus.CONFLICT, error.getStatus());
+        assertEquals("VEHICULO_NO_DISPONIBLE", error.getCode());
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals("DISPONIBLE", vehiculoRepository.findById("AT394AA").orElseThrow().getEstado().getNombre());
+    }
+
+    @Test
+    void postgresPermiteMantenimientoConMatriculaNormalizadaSiSoloHayUnaEntregaFinalizada() {
+        Vehiculo vehiculo = vehiculoRepository.save(new Vehiculo("AT395AA", depositoCentral,
+                estadoVehiculoDisponible, 1200.0, 8.0));
+        LocalDateTime fin = LocalDateTime.now();
+        Entrega entrega = entregaRepository.save(new Entrega(vehiculo, fin.minusMinutes(1), fin));
+        historicoEstadoEntregaRepository.save(new HistoricoEstadoEntrega(entrega, estadoEntregaFinalizado, fin, null));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertEquals("EN_MANTENIMIENTO",
+                vehiculoService.cambiarEstado(" at395aa ", EstadoVehiculo.EN_MANTENIMIENTO).estado());
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals("EN_MANTENIMIENTO", vehiculoRepository.findById("AT395AA").orElseThrow().getEstado().getNombre());
     }
 }

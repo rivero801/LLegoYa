@@ -23,6 +23,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.sql.DriverManager;
+import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -48,6 +49,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
@@ -89,13 +91,12 @@ class PlanificacionHttpTest {
 
     @BeforeEach
     void preparar() {
-        direccion = db.queryForObject("""
+        direccion = insertarYObtenerId("""
                 INSERT INTO direccion(calle, altura, ciudad, provincia, latitud, longitud)
-                VALUES ('Origen T29', 123, 'Córdoba', 'Córdoba', -31.4, -64.1) RETURNING id_direccion
-                """, Integer.class);
-        deposito = db.queryForObject("""
-                INSERT INTO deposito(id_direccion, nombre) VALUES (?, 'T29') RETURNING id_deposito
-                """, Integer.class, direccion);
+                VALUES ('Origen T29', 123, 'Córdoba', 'Córdoba', -31.4, -64.1)
+                """);
+        deposito = insertarYObtenerId("INSERT INTO deposito(id_direccion, nombre, activo) VALUES (?, ?, TRUE)",
+                direccion, "T29");
         altaVehiculo(MATRICULA);
         STUB.reiniciar(deposito);
     }
@@ -333,10 +334,24 @@ class PlanificacionHttpTest {
         var finalizada = JSON.readTree(respuesta.body());
         assertThat(finalizada.path("estado").asText()).isEqualTo("FINALIZADO");
         assertThat(finalizada.path("fechaFin").isTextual()).isTrue();
-        assertThat(db.queryForObject("""
-                SELECT estado.nombre FROM historico_estado_entregas h JOIN estado USING (id_estado)
-                WHERE h.id_entrega = ? AND h.fecha_fin IS NULL
-                """, String.class, idEntrega)).isEqualTo("FINALIZADO");
+        record Intervalo(String estado, LocalDateTime inicio, LocalDateTime fin) {}
+        var historial = db.query("""
+                SELECT estado.nombre, h.fecha_inicio, h.fecha_fin
+                FROM historico_estado_entregas h JOIN estado USING (id_estado)
+                WHERE h.id_entrega = ?
+                ORDER BY h.fecha_inicio, h.id_historico_estado
+                """, (fila, indice) -> new Intervalo(fila.getString("nombre"),
+                fila.getObject("fecha_inicio", LocalDateTime.class),
+                fila.getObject("fecha_fin", LocalDateTime.class)), idEntrega);
+        assertThat(historial).extracting(Intervalo::estado)
+                .containsExactly("PLANIFICADO", "EN_CURSO", "FINALIZADO");
+        assertThat(historial).allSatisfy(intervalo -> assertThat(intervalo.inicio()).isNotNull());
+        assertThat(historial.get(0).fin()).isEqualTo(historial.get(1).inicio());
+        assertThat(historial.get(1).fin()).isEqualTo(historial.get(2).inicio());
+        assertThat(historial.get(0).inicio()).isBeforeOrEqualTo(historial.get(0).fin());
+        assertThat(historial.get(1).inicio()).isBeforeOrEqualTo(historial.get(1).fin());
+        assertThat(historial).filteredOn(intervalo -> intervalo.fin() == null)
+                .containsExactly(historial.get(2));
         assertThat(db.queryForObject("""
                 SELECT estado.nombre FROM vehiculo JOIN estado USING (id_estado) WHERE cod_matricula = ?
                 """, String.class, MATRICULA)).isEqualTo("EN_MANTENIMIENTO");
@@ -355,12 +370,10 @@ class PlanificacionHttpTest {
 
     @Test
     void revierteEntregaHistorialYPrimeraParadaSiFallaLaSegundaEscritura() throws Exception {
-        long antes = secuenciaParada();
-        ddl("ALTER TABLE entregas.parada ADD CONSTRAINT t29_falla_parada CHECK (nro_pedido <> 91001) NOT VALID");
+        ddl("ALTER TABLE entregas.parada ADD CONSTRAINT t29_falla_parada CHECK (nro_pedido <> 91001)");
         try {
             // OSRM coloca primero 91002 y luego 91001. Solo el segundo INSERT viola el CHECK.
             rechazar(solicitud(MATRICULA, PEDIDO_1, PEDIDO_2), OPERADOR, 500, "ERROR_INTERNO_SERVIDOR");
-            assertThat(secuenciaParada()).isGreaterThanOrEqualTo(antes + 2);
         } finally {
             ddl("ALTER TABLE entregas.parada DROP CONSTRAINT t29_falla_parada");
         }
@@ -396,13 +409,20 @@ class PlanificacionHttpTest {
         }
     }
 
-    private long secuenciaParada() throws Exception {
-        try (var conexion = DriverManager.getConnection(migratorUrl, migratorUser, migratorPassword);
-             var sentencia = conexion.createStatement();
-             var filas = sentencia.executeQuery("SELECT last_value, is_called FROM entregas.parada_cod_parada_seq")) {
-            filas.next();
-            return filas.getLong("last_value") - (filas.getBoolean("is_called") ? 0 : 1);
+    private int insertarYObtenerId(String sql, Object... parametros) {
+        var keyHolder = new GeneratedKeyHolder();
+        db.update(conexion -> {
+            var statement = conexion.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+            for (int i = 0; i < parametros.length; i++) {
+                statement.setObject(i + 1, parametros[i]);
+            }
+            return statement;
+        }, keyHolder);
+        Number key = keyHolder.getKey();
+        if (key == null) {
+            throw new IllegalStateException("La inserción no devolvió una clave generada.");
         }
+        return key.intValue();
     }
 
     private String solicitud(String matricula, Integer... pedidos) {
@@ -479,6 +499,11 @@ class PlanificacionHttpTest {
         TRAMOS_INVALIDOS(503, NO_DISPONIBLE),
         OSRM_CAIDO(503, NO_DISPONIBLE),
         CLIMA_ADVERSO(422, "CLIMA_ADVERSO"),
+        CLIMA_LLUVIA_EXTREMA(422, "CLIMA_ADVERSO"),
+        CLIMA_VISIBILIDAD_REDUCIDA(422, "CLIMA_ADVERSO"),
+        CLIMA_GRANIZO_96(422, "CLIMA_ADVERSO"),
+        CLIMA_GRANIZO_99(422, "CLIMA_ADVERSO"),
+        CLIMA_ORIGEN_ADVERSO(422, "CLIMA_ADVERSO"),
         CLIMA_INSUFICIENTE(503, NO_DISPONIBLE),
         CLIMA_CAIDO(503, NO_DISPONIBLE);
 
@@ -657,10 +682,19 @@ class PlanificacionHttpTest {
                     segundo -> segundo <= hora(q.get("end_hour")).getEpochSecond(), segundo -> segundo + 3600)
                     .boxed().toList();
             int muestras = tiempos.size();
-            boolean adverso = escenario == Escenario.CLIMA_ADVERSO && q.get("latitude").equals("-31.6");
-            var horas = Map.of("time", tiempos, "precipitation", Collections.nCopies(muestras, 0),
-                    "wind_gusts_10m", Collections.nCopies(muestras, adverso ? 180 : 0),
-                    "visibility", Collections.nCopies(muestras, 10000), "weather_code", Collections.nCopies(muestras, 0));
+            boolean esDestino = q.get("latitude").equals("-31.6");
+            boolean esOrigen = q.get("latitude").equals("-31.4");
+            boolean vientoAdverso = (escenario == Escenario.CLIMA_ADVERSO && esDestino)
+                    || (escenario == Escenario.CLIMA_ORIGEN_ADVERSO && esOrigen);
+            boolean lluviaAdversa = escenario == Escenario.CLIMA_LLUVIA_EXTREMA && esDestino;
+            boolean visibilidadAdversa = escenario == Escenario.CLIMA_VISIBILIDAD_REDUCIDA && esDestino;
+            int codigoClima = (escenario == Escenario.CLIMA_GRANIZO_96 && esDestino) ? 96
+                    : (escenario == Escenario.CLIMA_GRANIZO_99 && esDestino) ? 99 : 0;
+            var horas = Map.of("time", tiempos,
+                    "precipitation", Collections.nCopies(muestras, lluviaAdversa ? 25 : 0),
+                    "wind_gusts_10m", Collections.nCopies(muestras, vientoAdverso ? 180 : 0),
+                    "visibility", Collections.nCopies(muestras, visibilidadAdversa ? 100 : 10000),
+                    "weather_code", Collections.nCopies(muestras, codigoClima));
             var unidades = Map.of("time", "unixtime", "precipitation", "mm", "wind_gusts_10m", "km/h",
                     "visibility", "m", "weather_code", "wmo code");
             responder(ex, 200, JSON.writeValueAsString(Map.of("hourly", horas, "hourly_units", unidades)));

@@ -1,0 +1,162 @@
+services:
+  postgres:
+    image: docker.io/library/postgres:17.12-bookworm@sha256:837bed18782820fe967067cb5328b02b0d9992c1be9a37ee0c9c492cfc03af3b
+    ports:
+      # Acceso local de depuración/administración, limitado a loopback.
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    environment:
+      POSTGRES_DB: llegoya_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-llegoya_postgres_dev}"
+      PEDIDOS_APP_PASSWORD: "${PEDIDOS_APP_PASSWORD:-pedidos_app_dev}"
+      PEDIDOS_MIGRATOR_PASSWORD: "${PEDIDOS_MIGRATOR_PASSWORD:-pedidos_migrator_dev}"
+      ENTREGAS_APP_PASSWORD: "${ENTREGAS_APP_PASSWORD:-entregas_app_dev}"
+      ENTREGAS_MIGRATOR_PASSWORD: "${ENTREGAS_MIGRATOR_PASSWORD:-entregas_migrator_dev}"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/bootstrap.sql:/docker-entrypoint-initdb.d/10-bootstrap.sql:ro
+      - ./infra/postgres/verify-access.sh:/opt/llegoya/verify-access.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "llegoya_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    networks:
+      - llegoya-net
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+    command: ["start-dev", "--import-realm"]
+    ports:
+      # Acceso local de depuración/administración, limitado a loopback.
+      - "127.0.0.1:${KEYCLOAK_PORT:-8083}:8080"
+    environment:
+      KC_HOSTNAME: "${KEYCLOAK_HOSTNAME:-http://127.0.0.1:8083}"
+      # dev-file solo se usa para esta instancia local de desarrollo.
+      KC_DB: dev-file
+      KC_BOOTSTRAP_ADMIN_USERNAME: "${KC_BOOTSTRAP_ADMIN_USERNAME:-admin}"
+      KC_BOOTSTRAP_ADMIN_PASSWORD: "${KC_BOOTSTRAP_ADMIN_PASSWORD:-admin_dev}"
+      JAVA_OPTS_APPEND: "${JAVA_OPTS_APPEND:--XX:-UseBASE64Intrinsics}"
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+      - ./infra/keycloak/import/llegoya-realm.json:/opt/keycloak/data/import/llegoya-realm.json:ro
+    healthcheck:
+      # Health HTTP indica que el servidor embebido está disponible antes de habilitar el Gateway.
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && echo -e \"GET /realms/llegoya HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && cat <&3 | grep -q \"200 OK\"'"]
+      interval: 5s
+      timeout: 5s
+      retries: 25
+      start_period: 20s
+    networks:
+      - llegoya-net
+
+  pedidos-service:
+    build:
+      context: .
+      dockerfile: pedidos-service/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8081
+      PEDIDOS_DB_URL: "jdbc:postgresql://postgres:5432/llegoya_db?connectTimeout=3&socketTimeout=10"
+      PEDIDOS_APP_USER: pedidos_app
+      PEDIDOS_APP_PASSWORD: "${PEDIDOS_APP_PASSWORD:-pedidos_app_dev}"
+      PEDIDOS_MIGRATOR_USER: pedidos_migrator
+      PEDIDOS_MIGRATOR_PASSWORD: "${PEDIDOS_MIGRATOR_PASSWORD:-pedidos_migrator_dev}"
+      LLEGOYA_SECURITY_JWT_ISSUER: "${LLEGOYA_SECURITY_JWT_ISSUER:-http://127.0.0.1:8083/realms/llegoya}"
+      LLEGOYA_SECURITY_JWT_JWK_SET_URI: "${LLEGOYA_SECURITY_JWT_JWK_SET_URI:-http://keycloak:8080/realms/llegoya/protocol/openid-connect/certs}"
+      LLEGOYA_TOKEN_URI: "${LLEGOYA_TOKEN_URI:-http://keycloak:8080/realms/llegoya/protocol/openid-connect/token}"
+      LLEGOYA_PEDIDOS_CLIENT_SECRET: "${LLEGOYA_PEDIDOS_CLIENT_SECRET:-pedidos_client_secret_dev}"
+      ENTREGAS_BASE_URL: "http://entregas-service:8082"
+    healthcheck:
+      # HTTP 200/401/403 confirma liveness y disponibilidad del servidor embebido.
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/actuator/health | grep -qE '200|401|403' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - llegoya-net
+
+  entregas-service:
+    build:
+      context: .
+      dockerfile: entregas-service/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8082
+      ENTREGAS_DB_URL: "jdbc:postgresql://postgres:5432/llegoya_db?connectTimeout=3&socketTimeout=10"
+      ENTREGAS_APP_USER: entregas_app
+      ENTREGAS_APP_PASSWORD: "${ENTREGAS_APP_PASSWORD:-entregas_app_dev}"
+      ENTREGAS_MIGRATOR_USER: entregas_migrator
+      ENTREGAS_MIGRATOR_PASSWORD: "${ENTREGAS_MIGRATOR_PASSWORD:-entregas_migrator_dev}"
+      LLEGOYA_SECURITY_JWT_ISSUER: "${LLEGOYA_SECURITY_JWT_ISSUER:-http://127.0.0.1:8083/realms/llegoya}"
+      LLEGOYA_SECURITY_JWT_JWK_SET_URI: "${LLEGOYA_SECURITY_JWT_JWK_SET_URI:-http://keycloak:8080/realms/llegoya/protocol/openid-connect/certs}"
+      LLEGOYA_TOKEN_URI: "${LLEGOYA_TOKEN_URI:-http://keycloak:8080/realms/llegoya/protocol/openid-connect/token}"
+      LLEGOYA_ENTREGAS_CLIENT_SECRET: "${LLEGOYA_ENTREGAS_CLIENT_SECRET:-entregas_client_secret_dev}"
+      PEDIDOS_BASE_URL: "http://pedidos-service:8081"
+      NOMINATIM_ENABLED: "${NOMINATIM_ENABLED:-false}"
+      NOMINATIM_BASE_URL: "${NOMINATIM_BASE_URL:-}"
+      NOMINATIM_CONNECT_TIMEOUT: "${NOMINATIM_CONNECT_TIMEOUT:-2s}"
+      NOMINATIM_READ_TIMEOUT: "${NOMINATIM_READ_TIMEOUT:-5s}"
+      OSRM_BASE_URL: "${OSRM_BASE_URL:-https://router.project-osrm.org}"
+      OSRM_CONNECT_TIMEOUT: "${OSRM_CONNECT_TIMEOUT:-2s}"
+      OSRM_READ_TIMEOUT: "${OSRM_READ_TIMEOUT:-5s}"
+      OPEN_METEO_BASE_URL: "${OPEN_METEO_BASE_URL:-https://api.open-meteo.com}"
+      OPEN_METEO_CONNECT_TIMEOUT: "${OPEN_METEO_CONNECT_TIMEOUT:-2s}"
+      OPEN_METEO_READ_TIMEOUT: "${OPEN_METEO_READ_TIMEOUT:-5s}"
+    healthcheck:
+      # HTTP 200/401/403 confirma liveness y disponibilidad del servidor embebido.
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8082/actuator/health | grep -qE '200|401|403' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - llegoya-net
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    depends_on:
+      pedidos-service:
+        condition: service_healthy
+      entregas-service:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: 8080
+      PEDIDOS_BASE_URL: "http://pedidos-service:8081"
+      ENTREGAS_BASE_URL: "http://entregas-service:8082"
+      LLEGOYA_SECURITY_JWT_ISSUER: "${LLEGOYA_SECURITY_JWT_ISSUER:-http://127.0.0.1:8083/realms/llegoya}"
+      LLEGOYA_SECURITY_JWT_JWK_SET_URI: "${LLEGOYA_SECURITY_JWT_JWK_SET_URI:-http://keycloak:8080/realms/llegoya/protocol/openid-connect/certs}"
+    healthcheck:
+      # Health HTTP confirma liveness y que el servidor está disponible antes de aceptar tráfico.
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/actuator/health | grep -qE '200|401|403|404' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - llegoya-net
+
+networks:
+  llegoya-net:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  keycloak-data:

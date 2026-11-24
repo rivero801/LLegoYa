@@ -1,0 +1,12 @@
+**/.git
+**/.gitignore
+**/.env
+**/.env.*
+**/target/
+**/build/
+.idea/
+.vscode/
+*.md
+docs/
+infra/postgres/.env
+infra/keycloak/.env*

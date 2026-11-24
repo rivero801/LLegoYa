@@ -7,6 +7,7 @@ import backend.llegoya.entregas.dto.CrearVehiculoRequest;
 import backend.llegoya.entregas.entity.Deposito;
 import backend.llegoya.entregas.entity.Estado;
 import backend.llegoya.entregas.entity.Entrega;
+import backend.llegoya.entregas.entity.HistoricoEstadoEntrega;
 import backend.llegoya.entregas.entity.Vehiculo;
 import backend.llegoya.entregas.entity.enums.EstadoVehiculo;
 import backend.llegoya.entregas.mapper.VehiculoMapper;
@@ -17,9 +18,14 @@ import backend.llegoya.entregas.repository.VehiculoRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -76,6 +82,9 @@ class VehiculoServiceTest {
         var actual = service.actualizar("AA111BB", new ActualizarVehiculoRequest("BB222CC", 2, 1400.0, 9.0));
         assertThat(actual.codMatricula()).isEqualTo("BB222CC");
         assertThat(actual.depositoId()).isEqualTo(2);
+        assertThat(actual.pesoMaximo()).isEqualTo(1400.0);
+        assertThat(actual.volumenMaximo()).isEqualTo(9.0);
+        assertThat(actual.estado()).isEqualTo("DISPONIBLE");
     }
 
     @Test void cambiaEstadoYBloqueaMantenimientoConEntregaActiva() {
@@ -97,17 +106,21 @@ class VehiculoServiceTest {
                 .isInstanceOf(BusinessException.class);
     }
 
-    @Test void rechazaCambioDeDisponibilidadConEntregaPlanificada() {
+    @ParameterizedTest
+    @ValueSource(strings = {"AA111BB", "aa111bb", " Aa111bB "})
+    void rechazaCambioDeDisponibilidadConEntregaPlanificada(String matricula) {
         Vehiculo vehiculo = vehiculo();
         when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(vehiculo));
         Entrega activa = new Entrega(vehiculo, null, null);
         activa.addHistorico(new backend.llegoya.entregas.entity.HistoricoEstadoEntrega(activa,
                 new Estado(7, "PLANIFICADO", "ENTREGA"), java.time.LocalDateTime.now(), null));
         when(entregas.findByVehiculo_CodMatricula("AA111BB")).thenReturn(List.of(activa));
-        assertThatThrownBy(() -> service.cambiarEstado("AA111BB", EstadoVehiculo.EN_MANTENIMIENTO))
+        assertThatThrownBy(() -> service.cambiarEstado(matricula, EstadoVehiculo.EN_MANTENIMIENTO))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getStatus())
                 .isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+        assertThat(vehiculo.getEstado().getNombre()).isEqualTo("DISPONIBLE");
+        verify(vehiculos, never()).save(any());
     }
 
     @Test void permiteTransicionDeMantenimientoADisponible() {
@@ -166,6 +179,82 @@ class VehiculoServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getStatus())
                 .isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = EstadoVehiculo.class, names = {"DISPONIBLE", "EN_MANTENIMIENTO"})
+    void bajaLogicaConservaElVehiculoYEsDefinitiva(EstadoVehiculo estadoInicial) {
+        Vehiculo vehiculo = new Vehiculo("AA111BB", deposito(1),
+                new Estado(1, estadoInicial.name(), "VEHICULO"), 1200.0, 8.0);
+        when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(vehiculo));
+        when(entregas.findByVehiculo_CodMatricula("AA111BB")).thenReturn(List.of());
+        when(estados.findByNombreAndAmbito("DE_BAJA", "VEHICULO"))
+                .thenReturn(Optional.of(new Estado(4, "DE_BAJA", "VEHICULO")));
+        when(vehiculos.save(vehiculo)).thenReturn(vehiculo);
+
+        assertThat(service.darDeBaja("AA111BB").estado()).isEqualTo("DE_BAJA");
+        assertThatThrownBy(() -> service.cambiarEstado("AA111BB", EstadoVehiculo.DISPONIBLE))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(vehiculo.getEstado().getNombre()).isEqualTo("DE_BAJA");
+        verify(vehiculos).save(vehiculo);
+        verify(vehiculos, never()).delete(any());
+    }
+
+    @Test void rechazaBajaDeVehiculoComprometidoSinCambiarEstado() {
+        Vehiculo vehiculo = vehiculo();
+        when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(vehiculo));
+        when(entregas.findByVehiculo_CodMatricula("AA111BB"))
+                .thenReturn(List.of(entrega(vehiculo, "PLANIFICADO")));
+
+        assertThatThrownBy(() -> service.darDeBaja("aa111bb"))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(vehiculo.getEstado().getNombre()).isEqualTo("DISPONIBLE");
+        verify(vehiculos, never()).save(any());
+        verify(vehiculos, never()).delete(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PLANIFICADO", "EN_CURSO"})
+    void rechazaTrasladoDeDepositoConEntregaActivaSinCambiarCapacidades(String estadoEntrega) {
+        Vehiculo vehiculo = vehiculo();
+        when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(vehiculo));
+        when(depositos.findByIdDepositoAndActivoTrue(2)).thenReturn(Optional.of(deposito(2)));
+        when(entregas.findByVehiculo_CodMatricula("AA111BB"))
+                .thenReturn(List.of(entrega(vehiculo, estadoEntrega)));
+
+        assertThatThrownBy(() -> service.actualizar(" aa111bb ",
+                new ActualizarVehiculoRequest("AA111BB", 2, 1400.0, 9.0)))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(vehiculo.getDeposito().getIdDeposito()).isEqualTo(1);
+        assertThat(vehiculo.getCapacidadPeso()).isEqualTo(1200.0);
+        assertThat(vehiculo.getCapacidadVolumen()).isEqualTo(8.0);
+        verify(vehiculos, never()).save(any());
+    }
+
+    @Test void rechazaRenombrarVehiculoParaConservarLaRelacionHistorica() {
+        Vehiculo vehiculo = vehiculo();
+        when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(vehiculo));
+        when(depositos.findByIdDepositoAndActivoTrue(1)).thenReturn(Optional.of(vehiculo.getDeposito()));
+        when(entregas.findByVehiculo_CodMatricula("AA111BB"))
+                .thenReturn(List.of(entrega(vehiculo, "FINALIZADO")));
+
+        assertThatThrownBy(() -> service.actualizar("aa111bb",
+                new ActualizarVehiculoRequest("BB222CC", 1, 1200.0, 8.0)))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(vehiculo.getCodMatricula()).isEqualTo("AA111BB");
+        verify(vehiculos, never()).save(any());
+        verify(vehiculos, never()).delete(any());
+    }
+
+    private static Entrega entrega(Vehiculo vehiculo, String estado) {
+        Entrega entrega = new Entrega(vehiculo, null, null);
+        entrega.addHistorico(new HistoricoEstadoEntrega(entrega, new Estado(estado, "ENTREGA"),
+                LocalDateTime.now(), null));
+        return entrega;
     }
 
     private void configurarAlta() {

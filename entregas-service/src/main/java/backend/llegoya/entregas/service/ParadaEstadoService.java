@@ -10,42 +10,47 @@ import backend.llegoya.entregas.entity.enums.EstadoEntrega;
 import backend.llegoya.entregas.entity.enums.EstadoParada;
 import backend.llegoya.entregas.mapper.ConsultaEntregaMapper;
 import backend.llegoya.entregas.pedidos.NotificadorEntregaExitosaPedidos;
+import backend.llegoya.entregas.pedidos.NotificadorIntentoFallidoPedidos;
 import backend.llegoya.entregas.repository.EstadoRepository;
 import backend.llegoya.entregas.repository.HistoricoEstadoEntregaRepository;
 import backend.llegoya.entregas.repository.ParadaRepository;
-import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
-@Transactional
 public class ParadaEstadoService {
     private static final String AMBITO_PARADA = "PARADA";
-    private static final String AMBITO_ENTREGA = "ENTREGA";
 
     private final ParadaRepository paradaRepository;
     private final HistoricoEstadoEntregaRepository historicoEntregaRepository;
     private final EstadoRepository estadoRepository;
     private final NotificadorEntregaExitosaPedidos notificadorPedidos;
     private final ConsultaEntregaMapper consultaEntregaMapper;
+    private final NotificadorIntentoFallidoPedidos notificadorIntentoFallidoPedidos;
+    private final ParadaFalloTransaccionalService paradaFalloTransaccionalService;
 
     public ParadaEstadoService(ParadaRepository paradaRepository,
                                HistoricoEstadoEntregaRepository historicoEntregaRepository,
                                EstadoRepository estadoRepository,
                                NotificadorEntregaExitosaPedidos notificadorPedidos,
-                               ConsultaEntregaMapper consultaEntregaMapper) {
+                               ConsultaEntregaMapper consultaEntregaMapper,
+                               NotificadorIntentoFallidoPedidos notificadorIntentoFallidoPedidos,
+                               ParadaFalloTransaccionalService paradaFalloTransaccionalService) {
         this.paradaRepository = paradaRepository;
         this.historicoEntregaRepository = historicoEntregaRepository;
         this.estadoRepository = estadoRepository;
         this.notificadorPedidos = notificadorPedidos;
         this.consultaEntregaMapper = consultaEntregaMapper;
+        this.notificadorIntentoFallidoPedidos = notificadorIntentoFallidoPedidos;
+        this.paradaFalloTransaccionalService = paradaFalloTransaccionalService;
     }
 
+    @Transactional
     public ParadaConsultaDTO registrarEntrega(Integer codParada) {
         Parada parada = paradaRepository.findById(codParada)
                 .orElseThrow(() -> new ResourceNotFoundException("La parada " + codParada + " no existe."));
@@ -58,11 +63,7 @@ public class ParadaEstadoService {
         }
 
         Integer idEntrega = parada.getEntrega().getIdEntrega();
-        String estadoEntrega = historicoEntregaRepository.findByEntrega_IdEntregaAndFechaFinIsNull(idEntrega)
-                .map(historico -> historico.getEstado().getNombre()).orElse(null);
-        if (!EstadoEntrega.EN_CURSO.name().equals(estadoEntrega)) {
-            throw transicionInvalida("Solo se puede registrar una entrega exitosa de una entrega EN_CURSO.");
-        }
+        validarEntregaEnCurso(idEntrega);
 
         Estado entregada = estadoRepository.findByNombreAndAmbito(EstadoParada.ENTREGADA.name(), AMBITO_PARADA)
                 .orElseThrow(() -> new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
@@ -75,31 +76,23 @@ public class ParadaEstadoService {
         return consultaEntregaMapper.toParada(paradaRepository.save(parada));
     }
 
-    public Parada registrarFallo(Integer codParada, String motivo) {
-        if (motivo == null || motivo.isBlank()) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.SOLICITUD_INVALIDA,
-                    "El motivo del fallo es obligatorio.");
+    /** La intención se confirma antes del HTTP y la transacción local final ocurre después del 2xx. */
+    public ParadaConsultaDTO registrarFallo(Integer codParada, String motivo) {
+        var preparacion = paradaFalloTransaccionalService.preparar(codParada, motivo);
+        if (preparacion.yaConfirmada()) {
+            return preparacion.respuesta();
         }
-        return resolver(codParada, EstadoParada.FALLIDA);
+        notificadorIntentoFallidoPedidos.registrarIntentoFallido(preparacion.nroPedido(), preparacion.idEntrega(),
+                preparacion.codParada(), preparacion.motivo(), preparacion.fechaIntento());
+        return paradaFalloTransaccionalService.confirmar(preparacion);
     }
 
-    private Parada resolver(Integer codParada, EstadoParada destino) {
-        Parada parada = paradaRepository.findById(codParada)
-                .orElseThrow(() -> new ResourceNotFoundException("La parada " + codParada + " no existe."));
-        if (!EstadoParada.PENDIENTE.name().equals(parada.getEstado().getNombre())) {
-            throw transicionInvalida("La parada " + codParada + " ya fue resuelta.");
-        }
-        Integer idEntrega = parada.getEntrega().getIdEntrega();
+    private void validarEntregaEnCurso(Integer idEntrega) {
         String estadoEntrega = historicoEntregaRepository.findByEntrega_IdEntregaAndFechaFinIsNull(idEntrega)
                 .map(historico -> historico.getEstado().getNombre()).orElse(null);
         if (!EstadoEntrega.EN_CURSO.name().equals(estadoEntrega)) {
             throw transicionInvalida("Solo se puede resolver una parada de una entrega EN_CURSO.");
         }
-        Estado estado = estadoRepository.findByNombreAndAmbito(destino.name(), AMBITO_PARADA)
-                .orElseThrow(() -> new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
-                        ErrorCodes.ERROR_INTERNO_SERVIDOR, "No está configurado el estado " + destino.name() + "."));
-        parada.setEstado(estado);
-        return paradaRepository.save(parada);
     }
 
     private static BusinessException transicionInvalida(String mensaje) {

@@ -8,7 +8,7 @@ import java.util.Optional;
 
 public interface HistoricoEstadoPedidoRepository extends JpaRepository<HistoricoEstadoPedido, Integer> {
 
-    List<HistoricoEstadoPedido> findByPedido_NroPedidoOrderByFechaInicioDesc(Integer nroPedido);
+    List<HistoricoEstadoPedido> findByPedido_NroPedidoOrderByFechaInicioDescIdHistoricoEstadoDesc(Integer nroPedido);
 
     List<HistoricoEstadoPedido> findByPedido_NroPedidoOrderByFechaInicioAscIdHistoricoEstadoAsc(Integer nroPedido);
 
