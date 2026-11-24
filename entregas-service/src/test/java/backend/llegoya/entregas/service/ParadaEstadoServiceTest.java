@@ -72,13 +72,23 @@ class ParadaEstadoServiceTest {
             assertThatThrownBy(() -> service.registrarEntrega(10)).isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getStatus()).isEqualTo(HttpStatus.CONFLICT);
         }
+        assertThat(paradas.findById(10).orElseThrow().getEstado().getNombre()).isEqualTo(estadoActual);
         verify(paradas, never()).save(any());
     }
 
-    @Test void paradaSoloSeResuelveSiEntregaEstaEnCurso() {
-        prepararParada("PENDIENTE", "PLANIFICADO");
-        assertThatThrownBy(() -> service.registrarEntrega(10)).isInstanceOf(BusinessException.class)
-                .extracting(e -> ((BusinessException) e).getStatus()).isEqualTo(HttpStatus.CONFLICT);
+    @ParameterizedTest
+    @CsvSource({"PLANIFICADO,ENTREGADA", "PLANIFICADO,FALLIDA", "FINALIZADO,ENTREGADA", "FINALIZADO,FALLIDA"})
+    void paradaSoloSeResuelveSiEntregaEstaEnCurso(String estadoEntrega, String intento) {
+        Parada parada = prepararParada("PENDIENTE", estadoEntrega);
+        assertThatThrownBy(() -> {
+            if ("FALLIDA".equals(intento)) {
+                service.registrarFallo(10, "motivo");
+            } else {
+                service.registrarEntrega(10);
+            }
+        }).isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(parada.getEstado().getNombre()).isEqualTo("PENDIENTE");
         verify(paradas, never()).save(any());
     }
 
@@ -87,7 +97,7 @@ class ParadaEstadoServiceTest {
         assertThatThrownBy(() -> service.registrarEntrega(99)).isInstanceOf(ResourceNotFoundException.class);
     }
 
-    private void prepararParada(String estadoParada, String estadoEntrega) {
+    private Parada prepararParada(String estadoParada, String estadoEntrega) {
         Entrega entrega = new Entrega(null, null, null);
         entrega.setIdEntrega(4);
         Parada parada = new Parada(entrega, 101, 20, estado(estadoParada, "PARADA"), 1);
@@ -97,6 +107,7 @@ class ParadaEstadoServiceTest {
                     .thenReturn(Optional.of(new HistoricoEstadoEntrega(entrega,
                             estado(estadoEntrega, "ENTREGA"), LocalDateTime.now(), null)));
         }
+        return parada;
     }
 
     private static Estado estado(String nombre, String ambito) {

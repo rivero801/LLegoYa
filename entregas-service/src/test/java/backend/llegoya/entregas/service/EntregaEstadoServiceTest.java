@@ -69,11 +69,29 @@ class EntregaEstadoServiceTest {
         assertThatThrownBy(() -> service.finalizar(1)).isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getStatus()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(entrega.getFechaFin()).isNull();
+        assertThat(entrega.getHistoricos()).hasSize(1);
         assertThat(entrega.getEstadoActual().getNombre()).isEqualTo("EN_CURSO");
         assertThat(entrega.getVehiculo().getEstado().getNombre()).isEqualTo("EN_VIAJE");
         verify(entregas, never()).save(any());
         verify(historicos, never()).save(any());
         verifyNoInteractions(vehiculos);
+    }
+
+    @Test void noIniciaEntregaPlanificadaSiSuVehiculoEstaEnMantenimiento() {
+        Entrega planificada = entrega("PLANIFICADO", "EN_MANTENIMIENTO");
+        when(entregas.findById(1)).thenReturn(Optional.of(planificada));
+        when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1))
+                .thenReturn(Optional.of(planificada.getHistoricos().getFirst()));
+
+        assertThatThrownBy(() -> service.iniciar(1)).isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(planificada.getFechaInicio()).isNull();
+        assertThat(planificada.getHistoricos()).hasSize(1);
+        assertThat(planificada.getEstadoActual().getNombre()).isEqualTo("PLANIFICADO");
+        assertThat(planificada.getVehiculo().getEstado().getNombre()).isEqualTo("EN_MANTENIMIENTO");
+        verify(historicos, never()).save(any());
+        verify(vehiculos, never()).save(any());
+        verify(entregas, never()).save(any());
     }
 
     @Test void noIniciaLaEntregaSiPedidosServiceRechazaUnPedido() {

@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 
 import java.util.List;
 import java.util.Optional;
@@ -71,6 +72,20 @@ class DepositoServiceTest {
         deposito.setActivo(true);
         when(vehiculos.existsByDeposito_IdDeposito(1)).thenReturn(true);
         assertThatThrownBy(() -> service.cambiarEstado(1, false)).isInstanceOf(BusinessException.class);
+    }
+
+    @Test void actualizarNoDesactivaNiModificaUnDepositoConVehiculosAsignados() {
+        Deposito deposito = deposito();
+        when(depositos.findById(1)).thenReturn(Optional.of(deposito));
+        when(vehiculos.existsByDeposito_IdDeposito(1)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.actualizar(1, new ActualizarDepositoRequest("Nuevo", false, direccion())))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(deposito.getActivo()).isTrue();
+        assertThat(deposito.getNombre()).isEqualTo("Anterior");
+        assertThat(deposito.getDireccion().getCalle()).isEqualTo("Otra");
+        verify(depositos, never()).save(any());
     }
 
     private static Deposito deposito() {
