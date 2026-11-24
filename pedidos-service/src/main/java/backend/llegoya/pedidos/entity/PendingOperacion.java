@@ -3,6 +3,7 @@ package backend.llegoya.pedidos.entity;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import java.util.Objects;
+import jakarta.persistence.Version;
 
 @Entity
 @Table(name = "pending_operaciones", indexes = {

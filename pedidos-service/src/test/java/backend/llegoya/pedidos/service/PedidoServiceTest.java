@@ -23,7 +23,7 @@ class PedidoServiceTest {
     private final PedidoRepository pedidoRepository = mock(PedidoRepository.class);
     private final PedidoService service = new PedidoService(
             pedidoRepository, mock(HistoricoEstadoPedidoRepository.class),
-            mock(DepositoClient.class), mock(PedidoWriter.class));
+            mock(DepositoClient.class), mock(PedidoWriter.class), mock(PendingOperacionService.class));
 
     @Test
     void consultaPorLoteConservaOrdenYDevuelveElContratoDeResumen() {
