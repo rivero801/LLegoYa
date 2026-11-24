@@ -8,10 +8,13 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.ResourceAccessException;
 
 /**
  * Cliente del servicio OSRM (Open Source Routing Machine).
@@ -24,6 +27,8 @@ import org.springframework.web.client.RestClientException;
 public class OsrmClient implements Ruteador {
     private static final String SERVICIO_NO_DISPONIBLE = "El servicio de rutas no está disponible.";
 
+    private static final long[] REINTENTOS_MS = {250L, 500L};
+    private static final Logger log = LoggerFactory.getLogger(OsrmClient.class);
     private final RestClient restClient;
 
     public OsrmClient(@Qualifier("osrmRestClient") RestClient restClient) {
@@ -39,25 +44,49 @@ public class OsrmClient implements Ruteador {
     public RutaPlanificada calcularRuta(PuntoRuta origen, List<PuntoRuta> destinos) {
         validarEntrada(origen, destinos);
         String coordenadas = coordenadas(origen, destinos);
+        for (int intento = 0; ; intento++) {
+            try {
+                OsrmTripResponse respuesta = restClient.get()
+                        .uri(uriBuilder -> uriBuilder.path("/trip/v1/driving/" + coordenadas)
+                                .queryParam("roundtrip", false)
+                                .queryParam("source", "first")
+                                .queryParam("destination", "any")
+                                .queryParam("overview", false)
+                                .build())
+                        .retrieve()
+                        .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
+                            int codigo = response.getStatusCode().value();
+                            if (esTransitoria(codigo)) {
+                                log.warn("OSRM respondió HTTP {} en una condición transitoria.", codigo);
+                                throw new RespuestaTransitoriaException();
+                            }
+                            log.error("OSRM respondió HTTP {}.", codigo);
+                            throw noDisponible();
+                        })
+                        .body(OsrmTripResponse.class);
+                return convertir(respuesta, destinos.size());
+            } catch (ExternalServiceUnavailableException exception) {
+                throw exception;
+            } catch (RespuestaTransitoriaException | ResourceAccessException exception) {
+                if (intento >= REINTENTOS_MS.length) throw noDisponible(exception);
+                log.warn("Fallo transitorio al solicitar ruta a OSRM (intento {}).", intento + 1);
+                esperarReintento(REINTENTOS_MS[intento]);
+            } catch (RestClientException exception) {
+                throw noDisponible(exception);
+            }
+        }
+    }
+
+    private boolean esTransitoria(int codigo) {
+        return codigo == 429 || codigo == 500 || codigo == 502 || codigo == 503 || codigo == 504;
+    }
+
+    private void esperarReintento(long milisegundos) {
         try {
-            OsrmTripResponse respuesta = restClient.get()
-                    .uri(uriBuilder -> uriBuilder.path("/trip/v1/driving/" + coordenadas)
-                            .queryParam("roundtrip", false)
-                            .queryParam("source", "first")
-                            .queryParam("destination", "any")
-                            .queryParam("overview", false)
-                            .build())
-                    .retrieve()
-                    .onStatus(status -> !status.is2xxSuccessful(),
-                            (request, response) -> {
-                                throw noDisponible();
-                            })
-                    .body(OsrmTripResponse.class);
-            return convertir(respuesta, destinos.size());
-        } catch (ExternalServiceUnavailableException exception) {
-            throw exception;
-        } catch (RestClientException exception) {
-            throw noDisponible(exception);
+            Thread.sleep(milisegundos);
+        } catch (InterruptedException interrupcion) {
+            Thread.currentThread().interrupt();
+            throw noDisponible(interrupcion);
         }
     }
 
@@ -155,6 +184,8 @@ public class OsrmClient implements Ruteador {
     private ExternalServiceUnavailableException noDisponible(Throwable cause) {
         return new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE, cause);
     }
+
+    private static final class RespuestaTransitoriaException extends RuntimeException {}
 
     private record OsrmTripResponse(String code, List<OsrmTrip> trips, List<OsrmWaypoint> waypoints) {
     }
