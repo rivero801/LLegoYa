@@ -13,6 +13,9 @@ import java.util.Optional;
 
 @Repository
 public interface VehiculoRepository extends JpaRepository<Vehiculo, String> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Vehiculo> findWithLockByCodMatricula(String codMatricula);
+
     boolean existsByDeposito_IdDeposito(Integer idDeposito);
 
     boolean existsByCodMatriculaIgnoreCase(String codMatricula);

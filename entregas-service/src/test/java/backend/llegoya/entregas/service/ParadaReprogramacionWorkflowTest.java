@@ -31,8 +31,10 @@ import backend.llegoya.entregas.repository.EntregaRepository;
 import backend.llegoya.entregas.repository.EstadoRepository;
 import backend.llegoya.entregas.repository.HistoricoEstadoEntregaRepository;
 import backend.llegoya.entregas.repository.ParadaRepository;
+import backend.llegoya.entregas.repository.ReservaActivaRepository;
 import backend.llegoya.entregas.repository.VehiculoRepository;
 import backend.llegoya.entregas.routing.RutaPlanificada;
+import jakarta.persistence.EntityManager;
 
 @ExtendWith(MockitoExtension.class)
 class ParadaReprogramacionWorkflowTest {
@@ -41,6 +43,8 @@ class ParadaReprogramacionWorkflowTest {
     @Mock EstadoRepository estados;
     @Mock ParadaRepository paradas;
     @Mock VehiculoRepository vehiculos;
+    @Mock ReservaActivaRepository reservas;
+    @Mock EntityManager entidades;
     @Mock ConsultaEntregaMapper mapper;
     @Mock NotificadorInicioRutaPedidos notificadorInicio;
     @Mock DepositoRepository depositos;
@@ -73,9 +77,10 @@ class ParadaReprogramacionWorkflowTest {
         when(estados.findByNombreAndAmbito("DISPONIBLE", "VEHICULO"))
                 .thenReturn(Optional.of(estado("DISPONIBLE", "VEHICULO")));
         when(vehiculos.save(vehiculo)).thenReturn(vehiculo);
+        when(vehiculos.findWithLockByCodMatricula("AA111BB")).thenReturn(Optional.of(vehiculo));
         when(entregas.save(entregaAnterior)).thenReturn(entregaAnterior);
 
-        new EntregaEstadoService(entregas, historicos, estados, paradas, vehiculos, mapper, notificadorInicio)
+        new EntregaEstadoService(entregas, historicos, estados, paradas, vehiculos, reservas, mapper, notificadorInicio)
                 .finalizar(4);
 
         assertThat(entregaAnterior.getEstadoActual().getNombre()).isEqualTo("FINALIZADO");
@@ -97,7 +102,6 @@ class ParadaReprogramacionWorkflowTest {
         assertThat(validada.pedidos()).hasSize(1);
 
         EntregaRepository entregasNuevas = org.mockito.Mockito.mock(EntregaRepository.class);
-        when(entregasNuevas.existsByVehiculoInEntregaActiva("AA111BB")).thenReturn(false);
         when(estados.findByNombreAndAmbito("PLANIFICADO", "ENTREGA"))
                 .thenReturn(Optional.of(estado("PLANIFICADO", "ENTREGA")));
         when(estados.findByNombreAndAmbito("PENDIENTE", "PARADA"))
@@ -108,10 +112,14 @@ class ParadaReprogramacionWorkflowTest {
             nueva.getParadas().forEach(parada -> parada.setCodParada(601));
             return nueva;
         });
+        when(vehiculoService.buscarConBloqueo("AA111BB")).thenReturn(vehiculo);
+        when(reservas.reservarVehiculo("AA111BB", 5)).thenReturn(true);
+        when(reservas.reservarPedido(101, 5)).thenReturn(true);
         var nuevoDestino = new PlanificacionService.Destino(101, direccion,
                 new backend.llegoya.entregas.geocoding.Coordenadas(-31.41, -64.19));
-        var creada = new PlanificacionPersistencia(entregasNuevas, estados, vehiculos)
-                .crear("AA111BB", 7, new RutaPlanificada(List.of(0), 1000.0, 300.0), List.of(nuevoDestino));
+        var creada = new PlanificacionPersistencia(entregasNuevas, estados, vehiculoService,
+                org.mockito.Mockito.mock(PlanificacionValidacionService.class), reservas, entidades)
+                .crear(validada, new RutaPlanificada(List.of(0), 1000.0, 300.0), List.of(nuevoDestino));
 
         assertThat(creada.paradas()).hasSize(1);
         assertThat(creada.paradas().getFirst().codParada()).isEqualTo(601);

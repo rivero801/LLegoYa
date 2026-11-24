@@ -75,7 +75,7 @@ class VehiculoServiceTest {
 
     @Test void actualizaDatosYEstado() {
         Vehiculo vehiculo = vehiculo();
-        when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(vehiculo));
+        when(vehiculos.findWithLockByCodMatricula("AA111BB")).thenReturn(Optional.of(vehiculo));
         when(depositos.findByIdDepositoAndActivoTrue(2)).thenReturn(Optional.of(deposito(2)));
         when(vehiculos.existsByCodMatriculaIgnoreCaseAndCodMatriculaNot("BB222CC", "AA111BB")).thenReturn(false);
         when(vehiculos.save(any(Vehiculo.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -89,7 +89,7 @@ class VehiculoServiceTest {
 
     @Test void cambiaEstadoYBloqueaMantenimientoConEntregaActiva() {
         Vehiculo vehiculo = vehiculo();
-        when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(vehiculo));
+        when(vehiculos.findWithLockByCodMatricula("AA111BB")).thenReturn(Optional.of(vehiculo));
         when(estados.findByNombreAndAmbito("EN_MANTENIMIENTO", "VEHICULO"))
                 .thenReturn(Optional.of(new Estado(4, "EN_MANTENIMIENTO", "VEHICULO")));
         when(entregas.findByVehiculo_CodMatricula("AA111BB")).thenReturn(List.of());
@@ -110,7 +110,7 @@ class VehiculoServiceTest {
     @ValueSource(strings = {"AA111BB", "aa111bb", " Aa111bB "})
     void rechazaCambioDeDisponibilidadConEntregaPlanificada(String matricula) {
         Vehiculo vehiculo = vehiculo();
-        when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(vehiculo));
+        when(vehiculos.findWithLockByCodMatricula("AA111BB")).thenReturn(Optional.of(vehiculo));
         Entrega activa = new Entrega(vehiculo, null, null);
         activa.addHistorico(new backend.llegoya.entregas.entity.HistoricoEstadoEntrega(activa,
                 new Estado(7, "PLANIFICADO", "ENTREGA"), java.time.LocalDateTime.now(), null));
@@ -126,7 +126,7 @@ class VehiculoServiceTest {
     @Test void permiteTransicionDeMantenimientoADisponible() {
         Vehiculo vehiculo = new Vehiculo("AA111BB", deposito(1),
                 new Estado(4, "EN_MANTENIMIENTO", "VEHICULO"), 1200.0, 8.0);
-        when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(vehiculo));
+        when(vehiculos.findWithLockByCodMatricula("AA111BB")).thenReturn(Optional.of(vehiculo));
         when(estados.findByNombreAndAmbito("DISPONIBLE", "VEHICULO"))
                 .thenReturn(Optional.of(new Estado(1, "DISPONIBLE", "VEHICULO")));
         when(entregas.findByVehiculo_CodMatricula("AA111BB")).thenReturn(List.of());
@@ -146,7 +146,7 @@ class VehiculoServiceTest {
     @Test void rechazaCambioDeDisponibilidadSiElVehiculoEstaEnViaje() {
         Vehiculo vehiculo = new Vehiculo("AA111BB", deposito(1),
                 new Estado(2, "EN_VIAJE", "VEHICULO"), 1200.0, 8.0);
-        when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(vehiculo));
+        when(vehiculos.findWithLockByCodMatricula("AA111BB")).thenReturn(Optional.of(vehiculo));
         assertThatThrownBy(() -> service.cambiarEstado("AA111BB", EstadoVehiculo.DISPONIBLE))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getStatus())
@@ -186,7 +186,7 @@ class VehiculoServiceTest {
     void bajaLogicaConservaElVehiculoYEsDefinitiva(EstadoVehiculo estadoInicial) {
         Vehiculo vehiculo = new Vehiculo("AA111BB", deposito(1),
                 new Estado(1, estadoInicial.name(), "VEHICULO"), 1200.0, 8.0);
-        when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(vehiculo));
+        when(vehiculos.findWithLockByCodMatricula("AA111BB")).thenReturn(Optional.of(vehiculo));
         when(entregas.findByVehiculo_CodMatricula("AA111BB")).thenReturn(List.of());
         when(estados.findByNombreAndAmbito("DE_BAJA", "VEHICULO"))
                 .thenReturn(Optional.of(new Estado(4, "DE_BAJA", "VEHICULO")));
@@ -203,7 +203,7 @@ class VehiculoServiceTest {
 
     @Test void rechazaBajaDeVehiculoComprometidoSinCambiarEstado() {
         Vehiculo vehiculo = vehiculo();
-        when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(vehiculo));
+        when(vehiculos.findWithLockByCodMatricula("AA111BB")).thenReturn(Optional.of(vehiculo));
         when(entregas.findByVehiculo_CodMatricula("AA111BB"))
                 .thenReturn(List.of(entrega(vehiculo, "PLANIFICADO")));
 
@@ -219,7 +219,7 @@ class VehiculoServiceTest {
     @ValueSource(strings = {"PLANIFICADO", "EN_CURSO"})
     void rechazaTrasladoDeDepositoConEntregaActivaSinCambiarCapacidades(String estadoEntrega) {
         Vehiculo vehiculo = vehiculo();
-        when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(vehiculo));
+        when(vehiculos.findWithLockByCodMatricula("AA111BB")).thenReturn(Optional.of(vehiculo));
         when(depositos.findByIdDepositoAndActivoTrue(2)).thenReturn(Optional.of(deposito(2)));
         when(entregas.findByVehiculo_CodMatricula("AA111BB"))
                 .thenReturn(List.of(entrega(vehiculo, estadoEntrega)));
@@ -236,7 +236,7 @@ class VehiculoServiceTest {
 
     @Test void rechazaRenombrarVehiculoParaConservarLaRelacionHistorica() {
         Vehiculo vehiculo = vehiculo();
-        when(vehiculos.findById("AA111BB")).thenReturn(Optional.of(vehiculo));
+        when(vehiculos.findWithLockByCodMatricula("AA111BB")).thenReturn(Optional.of(vehiculo));
         when(depositos.findByIdDepositoAndActivoTrue(1)).thenReturn(Optional.of(vehiculo.getDeposito()));
         when(entregas.findByVehiculo_CodMatricula("AA111BB"))
                 .thenReturn(List.of(entrega(vehiculo, "FINALIZADO")));

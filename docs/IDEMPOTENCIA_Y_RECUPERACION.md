@@ -40,13 +40,52 @@ Entregas persiste motivo y fecha originales antes de notificar a Pedidos. Pedido
 
 Un nuevo intento de entrega crea una nueva fila `parada` para el pedido; las paradas anteriores conservan su desenlace. La nueva planificación comprueba que el pedido siga `PENDIENTE` y no tenga una parada asociada a una entrega `PLANIFICADO` o `EN_CURSO`.
 
+## Concurrencia y reservas
+
+Tras consultar los proveedores, la planificación bloquea la fila del vehículo y revalida su estado, depósito y capacidad. En la misma transacción registra la entrega, sus paradas, su historial y las reservas, primero la matrícula y luego los pedidos por número ascendente. Cada inserción identifica su restricción con `ON CONFLICT ON CONSTRAINT`. Una colisión revierte la planificación entera y, después del rollback, devuelve el `409` contractual con `PEDIDO_YA_COMPROMETIDO` o `VEHICULO_NO_DISPONIBLE`. El cierre libera las reservas y confirma la entrega, el historial y el vehículo en una sola transacción.
+
+La migración V7 carga las reservas de las entregas con historial vigente `PLANIFICADO` o `EN_CURSO`, con el mismo criterio que la consulta de pedidos comprometidos de T28. Antes crea la unicidad canónica de `matricula_canonica(cod_matricula)` y rechaza matrículas heredadas equivalentes. También detecta las entregas iniciadas, sin fecha de fin y sin historial que el servicio considera activas para el vehículo. Si encuentra alguna inconsistencia, informa la cantidad y un identificador afectado y revierte V7 antes de cargar reservas. Una doble asignación en el historial vigente también revierte la migración.
+
+El inicio y el cierre usan el mismo bloqueo de vehículo antes de cambiar el estado local. El inicio vuelve a consultar el historial vigente después de notificar a Pedidos, para que una respuesta tardía no reactive una entrega ya finalizada.
+
+Pedidos puede aceptar una edición o cancelación mientras Entregas crea una reserva a partir de una lectura previa. Si un inicio confirma algunos pedidos antes de fallar, la entrega puede seguir `PLANIFICADO` con las reservas activas y algunos pedidos `EN_RUTA`. Resolver ambos casos requiere coordinación entre servicios y queda pendiente.
+
+### Saneamiento previo a V7
+
+1. Detener las instancias de Entregas que todavía escriben sin reservas y respaldar el esquema `entregas`.
+2. Identificar todas las entregas que activan el diagnóstico con esta consulta.
+
+   ```sql
+   SELECT e.id_entrega, e.cod_matricula, e.fecha_inicio
+   FROM entregas.entrega e
+   WHERE e.fecha_inicio IS NOT NULL AND e.fecha_fin IS NULL
+     AND NOT EXISTS (
+         SELECT 1 FROM entregas.historico_estado_entregas h WHERE h.id_entrega = e.id_entrega
+     )
+   ORDER BY e.id_entrega;
+   ```
+
+3. Identificar las matrículas equivalentes que bloquean el índice único canónico.
+
+   ```sql
+   SELECT translate(regexp_replace(cod_matricula COLLATE "C", '^[\x01-\x20]+|[\x01-\x20]+$', '', 'g'),
+                    'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') AS matricula_canonica,
+          array_agg(cod_matricula ORDER BY cod_matricula) AS matriculas
+   FROM entregas.vehiculo
+   GROUP BY 1
+   HAVING COUNT(*) > 1
+   ORDER BY matricula_canonica;
+   ```
+
+4. Contrastar cada registro con la evidencia operativa y acordar la corrección con el equipo responsable. Consolidar cada grupo de matrículas canónicas en un vehículo, actualizar sus referencias locales y recién entonces eliminar los registros redundantes. Reconstruir el historial con un único estado vigente y reconciliar las fechas de la entrega y el estado del vehículo. Registrar `EN_CURSO` si el recorrido sigue abierto, o `FINALIZADO` y su fecha de fin si el cierre está confirmado. Resolver cualquier asignación duplicada de pedido o matrícula entre entregas activas.
+5. Volver a ejecutar ambas consultas. Una vez que devuelvan cero filas y se hayan resuelto los duplicados, reintentar Flyway. Verificar que las reservas correspondan a las entregas activas antes de reanudar el tráfico.
+
 ## Límites implementados
 
 - No hay worker, scheduler, outbox ni cola de revisión que retome comandos de Entregas tras reiniciar.
 - La idempotencia distribuida depende de que el llamador vuelva a enviar la misma solicitud. Entregas no ofrece un endpoint para consultar o reanudar una operación pendiente por clave.
 - Para el éxito, el cliente de Entregas no puede volver a enviar la fecha anterior: el endpoint la genera en el servidor y no se persiste antes de llamar a Pedidos. Un timeout después del commit remoto puede dejar un resultado que requiere reconciliación.
 - El inicio puede dejar confirmaciones parciales en Pedidos; no existe compensación automática.
-- La verificación de pedido reservado consulta las paradas activas, pero no está protegida por una restricción única en PostgreSQL. Dos planificaciones simultáneas pueden superar la consulta previa.
 - Pedidos solo valida su estado `PENDIENTE` al editar o cancelar. No consulta las reservas creadas por Entregas; por ello un pedido planificado puede modificarse o cancelarse antes del inicio del recorrido.
 - Cerrar una entrega requiere que todas sus paradas tengan resultado final. El cierre actual actualiza el estado del vehículo a `DISPONIBLE` o `EN_MANTENIMIENTO`, según el request.
 

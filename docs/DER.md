@@ -22,6 +22,20 @@ erDiagram
     ENTREGAS_ENTREGA ||--o{ ENTREGAS_HISTORICO_ESTADO_ENTREGAS : historial
     ENTREGAS_ESTADO ||--o{ ENTREGAS_HISTORICO_ESTADO_ENTREGAS : clasifica
 
+    ENTREGAS_ENTREGA ||--o{ ENTREGAS_RESERVA_PEDIDO_ACTIVA : reserva
+    ENTREGAS_ENTREGA ||--o| ENTREGAS_RESERVA_VEHICULO_ACTIVA : reserva
+    ENTREGAS_VEHICULO ||--o| ENTREGAS_RESERVA_VEHICULO_ACTIVA : tiene
+    PEDIDOS_PEDIDO ||..o| ENTREGAS_RESERVA_PEDIDO_ACTIVA : tiene
+
+    ENTREGAS_RESERVA_PEDIDO_ACTIVA {
+        INTEGER nro_pedido PK
+        INTEGER id_entrega FK
+    }
+    ENTREGAS_RESERVA_VEHICULO_ACTIVA {
+        TEXT matricula_canonica PK
+        VARCHAR_20 cod_matricula FK
+        INTEGER id_entrega FK
+    }
     PEDIDOS_ESTADO {
         INTEGER id_estado PK
         VARCHAR_50 nombre
@@ -172,7 +186,7 @@ En **entregas**:
 - **parada**: identidad **INTEGER** PK; FK de entrega y estado obligatorias; pedido y dirección son referencias lógicas; orden obligatorio; métricas, fechas y motivos nullable.
 - **historico_estado_entregas**: identidad **INTEGER** PK; FKs de entrega y estado y fecha de inicio obligatorias; fecha fin nullable.
 
-Las migraciones actuales no declaran **UNIQUE** para **(nombre, ambito)** en **entregas.estado** ni para un historial vigente de Entrega. Tampoco declaran unicidad física de pedido reservado en Parada: la exclusión entre entregas activas se valida en la lógica de planificación. En **entregas.estado**, la migración V2 tampoco declara **NOT NULL** para nombre y ámbito, aunque las columnas JPA se mapean como obligatorias. Se documenta el DDL efectivo; este documento no corrige migraciones.
+Las migraciones actuales no declaran **UNIQUE** para **(nombre, ambito)** en **entregas.estado** ni para un historial vigente de Entrega. V7 protege la reserva activa por número de pedido y por matrícula canónica. La reserva del vehículo conserva la matrícula original como clave foránea. En **entregas.estado**, la migración V2 tampoco declara **NOT NULL** para nombre y ámbito, aunque las columnas JPA se mapean como obligatorias. Se documenta el DDL efectivo; este documento no corrige migraciones.
 
 ## Estados e historial
 
@@ -182,4 +196,4 @@ Pedidos persiste el estado vigente como el registro de **historico_estado_pedido
 
 ## Rastro de esquema
 
-Este documento se contrasta con las clases **@Entity** de **pedidos-service** y **entregas-service** y con las migraciones Flyway V2–V6 de ambos módulos. Las ampliaciones posteriores del esquema son **id_entrega_actual**, el ledger **comando_aplicado**, métricas de ruta, fecha de resolución, motivo de fallo e intención persistida de fallo.
+Este documento se contrasta con las clases **@Entity** de **pedidos-service** y **entregas-service** y con las migraciones Flyway de ambos módulos, incluida V7 de Entregas. Las ampliaciones posteriores del esquema son **id_entrega_actual**, el ledger **comando_aplicado**, métricas de ruta, fecha de resolución, motivo de fallo e intención persistida de fallo.
