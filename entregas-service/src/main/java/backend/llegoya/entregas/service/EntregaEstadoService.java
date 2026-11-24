@@ -21,6 +21,7 @@ import backend.llegoya.entregas.repository.ReservaActivaRepository;
 import backend.llegoya.entregas.repository.VehiculoRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -38,8 +39,11 @@ public class EntregaEstadoService {
     private final VehiculoRepository vehiculoRepository;
     private final ReservaActivaRepository reservas;
     private final ConsultaEntregaMapper consultaEntregaMapper;
-    private final NotificadorInicioRutaPedidos notificadorInicioRutaPedidos;
+    private final ComandoPendienteTransacciones comandos;
+    private final ProcesadorComandosPedidos procesador;
+    private final NotificadorInicioRutaPedidos notificadorCompatible;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public EntregaEstadoService(EntregaRepository entregaRepository,
                                 HistoricoEstadoEntregaRepository historicoRepository,
                                 EstadoRepository estadoRepository,
@@ -47,7 +51,8 @@ public class EntregaEstadoService {
                                 VehiculoRepository vehiculoRepository,
                                 ReservaActivaRepository reservas,
                                 ConsultaEntregaMapper consultaEntregaMapper,
-                                NotificadorInicioRutaPedidos notificadorInicioRutaPedidos) {
+                                ComandoPendienteTransacciones comandos,
+                                ProcesadorComandosPedidos procesador) {
         this.entregaRepository = entregaRepository;
         this.historicoRepository = historicoRepository;
         this.estadoRepository = estadoRepository;
@@ -55,26 +60,58 @@ public class EntregaEstadoService {
         this.vehiculoRepository = vehiculoRepository;
         this.reservas = reservas;
         this.consultaEntregaMapper = consultaEntregaMapper;
-        this.notificadorInicioRutaPedidos = notificadorInicioRutaPedidos;
+        this.comandos = comandos;
+        this.procesador = procesador;
+        this.notificadorCompatible = null;
     }
 
+    /** Conserva el constructor público usado por clientes unitarios anteriores a T35. */
+    @Deprecated
+    public EntregaEstadoService(EntregaRepository entregaRepository,
+                                HistoricoEstadoEntregaRepository historicoRepository,
+                                EstadoRepository estadoRepository,
+                                ParadaRepository paradaRepository,
+                                VehiculoRepository vehiculoRepository,
+                                ReservaActivaRepository reservas,
+                                ConsultaEntregaMapper consultaEntregaMapper,
+                                NotificadorInicioRutaPedidos notificadorCompatible) {
+        this.entregaRepository = entregaRepository;
+        this.historicoRepository = historicoRepository;
+        this.estadoRepository = estadoRepository;
+        this.paradaRepository = paradaRepository;
+        this.vehiculoRepository = vehiculoRepository;
+        this.reservas = reservas;
+        this.consultaEntregaMapper = consultaEntregaMapper;
+        this.comandos = null;
+        this.procesador = null;
+        this.notificadorCompatible = notificadorCompatible;
+    }
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Entrega iniciar(Integer idEntrega) {
+        if (notificadorCompatible != null) {
+            return iniciarCompatible(idEntrega);
+        }
+        for (String clave : comandos.prepararInicio(idEntrega)) {
+            procesador.enviarEnSolicitud(clave);
+        }
+        return comandos.entregaIniciada(idEntrega);
+    }
+
+    private Entrega iniciarCompatible(Integer idEntrega) {
         Entrega entrega = buscar(idEntrega);
-        exigirPlanificada(buscarEstadoVigente(idEntrega));
+        HistoricoEstadoEntrega vigente = buscarEstadoVigente(idEntrega);
+        exigirPlanificada(vigente);
         if (!EstadoVehiculo.DISPONIBLE.name().equals(entrega.getVehiculo().getEstado().getNombre())) {
             throw transicionInvalida("El vehículo asignado no está DISPONIBLE.");
         }
-
         Estado estadoEnCurso = buscarEstado(EstadoEntrega.EN_CURSO.name(), AMBITO_ENTREGA);
         Estado estadoEnViaje = buscarEstado(EstadoVehiculo.EN_VIAJE.name(), AMBITO_VEHICULO);
-        var paradas = paradaRepository.findByEntrega_IdEntregaOrderByOrdenAsc(idEntrega);
-        for (var parada : paradas) {
-            notificadorInicioRutaPedidos.iniciarRuta(parada.getNroPedido(), idEntrega, parada.getCodParada());
+        for (var parada : paradaRepository.findByEntrega_IdEntregaOrderByOrdenAsc(idEntrega)) {
+            notificadorCompatible.iniciarRuta(parada.getNroPedido(), idEntrega, parada.getCodParada());
         }
-
-        // La entrega pudo avanzar mientras se notificaba a Pedidos.
         Vehiculo vehiculo = bloquearVehiculo(entrega);
-        HistoricoEstadoEntrega vigente = buscarEstadoVigente(idEntrega);
+        vigente = buscarEstadoVigente(idEntrega);
         exigirPlanificada(vigente);
         LocalDateTime ahora = LocalDateTime.now();
         cambiarHistorial(entrega, vigente, estadoEnCurso, ahora);
@@ -164,16 +201,16 @@ public class EntregaEstadoService {
                 .orElseThrow(() -> transicionInvalida("La entrega no tiene un estado vigente."));
     }
 
-    private static void exigirPlanificada(HistoricoEstadoEntrega vigente) {
-        if (!EstadoEntrega.PLANIFICADO.name().equals(vigente.getEstado().getNombre())) {
-            throw transicionInvalida("Solo se puede iniciar una entrega en estado PLANIFICADO.");
-        }
-    }
-
     private Estado buscarEstado(String nombre, String ambito) {
         return estadoRepository.findByNombreAndAmbito(nombre, ambito)
                 .orElseThrow(() -> new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
                         ErrorCodes.ERROR_INTERNO_SERVIDOR, "No está configurado el estado " + nombre + "."));
+    }
+
+    private static void exigirPlanificada(HistoricoEstadoEntrega vigente) {
+        if (!EstadoEntrega.PLANIFICADO.name().equals(vigente.getEstado().getNombre())) {
+            throw transicionInvalida("Solo se puede iniciar una entrega en estado PLANIFICADO.");
+        }
     }
 
     private static BusinessException transicionInvalida(String mensaje) {

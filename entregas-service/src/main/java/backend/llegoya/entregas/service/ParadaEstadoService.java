@@ -1,9 +1,9 @@
 package backend.llegoya.entregas.service;
 
+import backend.llegoya.entregas.dto.ParadaConsultaDTO;
 import backend.llegoya.commons.exception.BusinessException;
 import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.commons.exception.ResourceNotFoundException;
-import backend.llegoya.entregas.dto.ParadaConsultaDTO;
 import backend.llegoya.entregas.entity.Estado;
 import backend.llegoya.entregas.entity.Parada;
 import backend.llegoya.entregas.entity.enums.EstadoEntrega;
@@ -18,84 +18,114 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
 public class ParadaEstadoService {
-    private static final String AMBITO_PARADA = "PARADA";
+    private final ComandoPendienteTransacciones transacciones;
+    private final ProcesadorComandosPedidos procesador;
+    private final ParadaRepository paradasCompatibles;
+    private final HistoricoEstadoEntregaRepository historicosCompatibles;
+    private final EstadoRepository estadosCompatibles;
+    private final NotificadorEntregaExitosaPedidos entregaCompatible;
+    private final ConsultaEntregaMapper mapperCompatible;
+    private final NotificadorIntentoFallidoPedidos falloCompatible;
+    private final ParadaFalloTransaccionalService transaccionalCompatible;
 
-    private final ParadaRepository paradaRepository;
-    private final HistoricoEstadoEntregaRepository historicoEntregaRepository;
-    private final EstadoRepository estadoRepository;
-    private final NotificadorEntregaExitosaPedidos notificadorPedidos;
-    private final ConsultaEntregaMapper consultaEntregaMapper;
-    private final NotificadorIntentoFallidoPedidos notificadorIntentoFallidoPedidos;
-    private final ParadaFalloTransaccionalService paradaFalloTransaccionalService;
-
-    public ParadaEstadoService(ParadaRepository paradaRepository,
-                               HistoricoEstadoEntregaRepository historicoEntregaRepository,
-                               EstadoRepository estadoRepository,
-                               NotificadorEntregaExitosaPedidos notificadorPedidos,
-                               ConsultaEntregaMapper consultaEntregaMapper,
-                               NotificadorIntentoFallidoPedidos notificadorIntentoFallidoPedidos,
-                               ParadaFalloTransaccionalService paradaFalloTransaccionalService) {
-        this.paradaRepository = paradaRepository;
-        this.historicoEntregaRepository = historicoEntregaRepository;
-        this.estadoRepository = estadoRepository;
-        this.notificadorPedidos = notificadorPedidos;
-        this.consultaEntregaMapper = consultaEntregaMapper;
-        this.notificadorIntentoFallidoPedidos = notificadorIntentoFallidoPedidos;
-        this.paradaFalloTransaccionalService = paradaFalloTransaccionalService;
+    @org.springframework.beans.factory.annotation.Autowired
+    ParadaEstadoService(ComandoPendienteTransacciones transacciones, ProcesadorComandosPedidos procesador) {
+        this.transacciones = transacciones;
+        this.procesador = procesador;
+        this.paradasCompatibles = null;
+        this.historicosCompatibles = null;
+        this.estadosCompatibles = null;
+        this.entregaCompatible = null;
+        this.mapperCompatible = null;
+        this.falloCompatible = null;
+        this.transaccionalCompatible = null;
     }
 
-    @Transactional
+    @Deprecated
+    public ParadaEstadoService(ParadaRepository paradas, HistoricoEstadoEntregaRepository historicos,
+                               EstadoRepository estados, NotificadorEntregaExitosaPedidos entrega,
+                               ConsultaEntregaMapper mapper, NotificadorIntentoFallidoPedidos fallo,
+                               ParadaFalloTransaccionalService transaccional) {
+        this.transacciones = null;
+        this.procesador = null;
+        this.paradasCompatibles = paradas;
+        this.historicosCompatibles = historicos;
+        this.estadosCompatibles = estados;
+        this.entregaCompatible = entrega;
+        this.mapperCompatible = mapper;
+        this.falloCompatible = fallo;
+        this.transaccionalCompatible = transaccional;
+    }
+
     public ParadaConsultaDTO registrarEntrega(Integer codParada) {
-        Parada parada = paradaRepository.findById(codParada)
-                .orElseThrow(() -> new ResourceNotFoundException("La parada " + codParada + " no existe."));
-        String estadoActual = parada.getEstado().getNombre();
-        if (EstadoParada.ENTREGADA.name().equals(estadoActual)) {
-            return consultaEntregaMapper.toParada(parada);
+        if (paradasCompatibles != null) {
+            return registrarEntregaCompatible(codParada);
         }
-        if (!EstadoParada.PENDIENTE.name().equals(estadoActual)) {
-            throw transicionInvalida("La parada " + codParada + " ya fue resuelta.");
-        }
-
-        Integer idEntrega = parada.getEntrega().getIdEntrega();
-        validarEntregaEnCurso(idEntrega);
-
-        Estado entregada = estadoRepository.findByNombreAndAmbito(EstadoParada.ENTREGADA.name(), AMBITO_PARADA)
-                .orElseThrow(() -> new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
-                        ErrorCodes.ERROR_INTERNO_SERVIDOR, "No está configurado el estado ENTREGADA."));
-        Instant fechaEntrega = Instant.now().truncatedTo(ChronoUnit.MICROS);
-        notificadorPedidos.confirmarEntrega(parada.getNroPedido(), idEntrega, codParada, fechaEntrega);
-
-        parada.setEstado(entregada);
-        parada.setFechaResolucion(LocalDateTime.ofInstant(fechaEntrega, ZoneId.systemDefault()));
-        return consultaEntregaMapper.toParada(paradaRepository.save(parada));
+        return resolver(codParada, transacciones.prepararEntrega(codParada));
     }
 
-    /** La intención se confirma antes del HTTP y la transacción local final ocurre después del 2xx. */
     public ParadaConsultaDTO registrarFallo(Integer codParada, String motivo) {
-        var preparacion = paradaFalloTransaccionalService.preparar(codParada, motivo);
-        if (preparacion.yaConfirmada()) {
-            return preparacion.respuesta();
+        if (paradasCompatibles != null) {
+            return registrarFalloCompatible(codParada, motivo);
         }
-        notificadorIntentoFallidoPedidos.registrarIntentoFallido(preparacion.nroPedido(), preparacion.idEntrega(),
-                preparacion.codParada(), preparacion.motivo(), preparacion.fechaIntento());
-        return paradaFalloTransaccionalService.confirmar(preparacion);
+        return resolver(codParada, transacciones.prepararFallo(codParada, motivo));
     }
 
-    private void validarEntregaEnCurso(Integer idEntrega) {
-        String estadoEntrega = historicoEntregaRepository.findByEntrega_IdEntregaAndFechaFinIsNull(idEntrega)
-                .map(historico -> historico.getEstado().getNombre()).orElse(null);
-        if (!EstadoEntrega.EN_CURSO.name().equals(estadoEntrega)) {
-            throw transicionInvalida("Solo se puede resolver una parada de una entrega EN_CURSO.");
+    private ParadaConsultaDTO resolver(int codParada, ComandoPendienteTransacciones.Resolucion preparada) {
+        if (preparada.respuesta() != null) {
+            return preparada.respuesta();
+        }
+        procesador.enviarEnSolicitud(preparada.clave());
+        return transacciones.paradaConfirmada(codParada);
+    }
+
+    private ParadaConsultaDTO registrarEntregaCompatible(Integer codParada) {
+        Parada parada = paradasCompatibles.findById(codParada)
+                .orElseThrow(() -> new ResourceNotFoundException("La parada " + codParada + " no existe."));
+        if (EstadoParada.ENTREGADA.name().equals(parada.getEstado().getNombre())) {
+            return mapperCompatible.toParada(parada);
+        }
+        if (!EstadoParada.PENDIENTE.name().equals(parada.getEstado().getNombre())) {
+            throw conflicto("La parada " + codParada + " ya fue resuelta.");
+        }
+        validarEnCurso(parada.getEntrega().getIdEntrega());
+        Estado entregada = estadosCompatibles.findByNombreAndAmbito(EstadoParada.ENTREGADA.name(), "PARADA")
+                .orElseThrow(() -> conflicto("No está configurado el estado ENTREGADA."));
+        Instant fecha = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        entregaCompatible.confirmarEntrega(parada.getNroPedido(), parada.getEntrega().getIdEntrega(), codParada, fecha);
+        parada.setEstado(entregada);
+        parada.setFechaResolucion(LocalDateTime.ofInstant(fecha, ZoneId.systemDefault()));
+        return mapperCompatible.toParada(paradasCompatibles.save(parada));
+    }
+
+    private ParadaConsultaDTO registrarFalloCompatible(Integer codParada, String motivo) {
+        var preparada = transaccionalCompatible.preparar(codParada, motivo);
+        if (preparada.yaConfirmada()) {
+            return preparada.respuesta();
+        }
+        falloCompatible.registrarIntentoFallido(preparada.nroPedido(), preparada.idEntrega(), preparada.codParada(),
+                preparada.motivo(), preparada.fechaIntento());
+        return transaccionalCompatible.confirmar(preparada);
+    }
+
+    private void validarEnCurso(Integer entrega) {
+        String estado = historicosCompatibles.findByEntrega_IdEntregaAndFechaFinIsNull(entrega)
+                .map(h -> h.getEstado().getNombre()).orElse(null);
+        if (!EstadoEntrega.EN_CURSO.name().equals(estado)) {
+            throw conflicto("Solo se puede resolver una parada de una entrega EN_CURSO.");
         }
     }
 
-    private static BusinessException transicionInvalida(String mensaje) {
+    private static BusinessException conflicto(String mensaje) {
         return new BusinessException(HttpStatus.CONFLICT, ErrorCodes.TRANSICION_ESTADO_INVALIDA, mensaje);
     }
 }

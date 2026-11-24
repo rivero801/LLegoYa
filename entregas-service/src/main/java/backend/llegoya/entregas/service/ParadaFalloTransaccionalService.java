@@ -12,6 +12,7 @@ import backend.llegoya.entregas.mapper.ConsultaEntregaMapper;
 import backend.llegoya.entregas.repository.EstadoRepository;
 import backend.llegoya.entregas.repository.HistoricoEstadoEntregaRepository;
 import backend.llegoya.entregas.repository.ParadaRepository;
+import backend.llegoya.commons.dto.ConfirmarEntregaRequestDTO;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -109,6 +110,48 @@ public class ParadaFalloTransaccionalService {
         return mapper.toParada(paradas.save(parada));
     }
 
+    /** Construye el payload de éxito antes de la llamada remota. El registro durable lo fija en la misma transacción. */
+    @Transactional
+    public PreparacionEntrega prepararEntrega(Integer codParada) {
+        Parada parada = buscarConBloqueo(codParada);
+        String estado = parada.getEstado().getNombre();
+        if (EstadoParada.ENTREGADA.name().equals(estado)) {
+            return new PreparacionEntrega(parada.getNroPedido(), null, mapper.toParada(parada));
+        }
+        if (!EstadoParada.PENDIENTE.name().equals(estado)) {
+            throw conflicto("La parada " + codParada + " ya fue resuelta como " + estado + ".");
+        }
+        Integer idEntrega = parada.getEntrega().getIdEntrega();
+        validarEntregaEnCurso(idEntrega);
+        return new PreparacionEntrega(parada.getNroPedido(), new ConfirmarEntregaRequestDTO(idEntrega, codParada,
+                Instant.now().truncatedTo(ChronoUnit.MICROS)), null);
+    }
+
+    @Transactional
+    public ParadaConsultaDTO confirmarEntrega(ConfirmarEntregaRequestDTO preparacion) {
+        Parada parada = buscarConBloqueo(preparacion.codParada());
+        String estado = parada.getEstado().getNombre();
+        if (EstadoParada.ENTREGADA.name().equals(estado)) {
+            return mapper.toParada(parada);
+        }
+        if (!EstadoParada.PENDIENTE.name().equals(estado)) {
+            throw conflicto("La parada " + preparacion.codParada() + " ya fue resuelta como " + estado + ".");
+        }
+        validarEntregaEnCurso(parada.getEntrega().getIdEntrega());
+        Estado entregada = estados.findByNombreAndAmbito(EstadoParada.ENTREGADA.name(), AMBITO_PARADA)
+                .orElseThrow(() -> new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
+                        ErrorCodes.ERROR_INTERNO_SERVIDOR, "No está configurado el estado ENTREGADA."));
+        parada.setEstado(entregada);
+        parada.setFechaResolucion(LocalDateTime.ofInstant(preparacion.fechaEntrega(), ZoneId.systemDefault()));
+        return mapper.toParada(paradas.save(parada));
+    }
+
+    @Transactional(readOnly = true)
+    public ParadaConsultaDTO consultar(Integer codParada) {
+        return mapper.toParada(paradas.findById(codParada)
+                .orElseThrow(() -> new ResourceNotFoundException("La parada " + codParada + " no existe.")));
+    }
+
     private Parada buscarConBloqueo(Integer codParada) {
         return paradas.findByIdForUpdate(codParada)
                 .orElseThrow(() -> new ResourceNotFoundException("La parada " + codParada + " no existe."));
@@ -152,5 +195,9 @@ public class ParadaFalloTransaccionalService {
         public boolean yaConfirmada() {
             return respuesta != null;
         }
+    }
+
+    public record PreparacionEntrega(Integer nroPedido, ConfirmarEntregaRequestDTO comando,
+                                    ParadaConsultaDTO respuesta) {
     }
 }
