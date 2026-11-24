@@ -33,6 +33,18 @@ class ReglasClimaTest {
         });
     }
 
+    @ParameterizedTest
+    @ValueSource(doubles = {20.01, 25.0, 50.0, 100.0})
+    void bloqueaConLluviaSuperiorAlUmbral(double lluvia) {
+        var evaluacion = reglas.evaluar(pronostico(hora(HORA, lluvia, 0, 10000, 3)));
+
+        assertThat(evaluacion.apto()).isFalse();
+        assertThat(evaluacion.alertas()).singleElement().satisfies(alerta -> {
+            assertThat(alerta.tipo()).isEqualTo(TipoAlertaClima.LLUVIA_INTENSA);
+            assertThat(alerta.descripcion()).contains(String.valueOf(lluvia)).contains("umbral 20.0 mm/h");
+        });
+    }
+
     @Test
     void noBloqueaConLluviaJustoDebajoDelUmbral() {
         assertThat(reglas.evaluar(pronostico(hora(HORA, 19.99, 0, 10000, 3))).apto()).isTrue();
@@ -45,6 +57,18 @@ class ReglasClimaTest {
         assertThat(evaluacion.alertas()).singleElement().satisfies(alerta -> {
             assertThat(alerta.tipo()).isEqualTo(TipoAlertaClima.RAFAGAS_VIENTO);
             assertThat(alerta.descripcion()).contains("70.0 km/h").contains("umbral 70.0 km/h");
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(doubles = {70.01, 85.0, 120.0, 150.0})
+    void bloqueaConRafagasSuperiorAlUmbral(double viento) {
+        var evaluacion = reglas.evaluar(pronostico(hora(HORA, 0, viento, 10000, 3)));
+
+        assertThat(evaluacion.apto()).isFalse();
+        assertThat(evaluacion.alertas()).singleElement().satisfies(alerta -> {
+            assertThat(alerta.tipo()).isEqualTo(TipoAlertaClima.RAFAGAS_VIENTO);
+            assertThat(alerta.descripcion()).contains(String.valueOf(viento)).contains("umbral 70.0 km/h");
         });
     }
 
@@ -63,9 +87,27 @@ class ReglasClimaTest {
         });
     }
 
+    @ParameterizedTest
+    @ValueSource(doubles = {0.0, 50.0, 100.0, 150.0, 199.0})
+    void bloqueaConVisibilidadInferiorAlUmbralValores(double visibilidad) {
+        var evaluacion = reglas.evaluar(pronostico(hora(HORA, 0, 0, visibilidad, 3)));
+
+        assertThat(evaluacion.apto()).isFalse();
+        assertThat(evaluacion.alertas()).singleElement().satisfies(alerta -> {
+            assertThat(alerta.tipo()).isEqualTo(TipoAlertaClima.VISIBILIDAD_REDUCIDA);
+            assertThat(alerta.descripcion()).contains(String.valueOf(visibilidad)).contains("umbral mínimo 200.0 m");
+        });
+    }
+
     @Test
     void noBloqueaConVisibilidadEnElUmbral() {
         assertThat(reglas.evaluar(pronostico(hora(HORA, 0, 0, 200.0, 3))).apto()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(doubles = {200.01, 500.0, 1000.0, 10000.0})
+    void noBloqueaConVisibilidadSuperiorAlUmbral(double visibilidad) {
+        assertThat(reglas.evaluar(pronostico(hora(HORA, 0, 0, visibilidad, 3))).apto()).isTrue();
     }
 
     @Test
