@@ -1,5 +1,7 @@
 package backend.llegoya.entregas.service;
 
+import backend.llegoya.commons.exception.BusinessException;
+import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.commons.exception.ExternalServiceUnavailableException;
 import backend.llegoya.commons.exception.ResourceNotFoundException;
 import backend.llegoya.entregas.dto.ParadaConsultaDTO;
@@ -19,8 +21,11 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -85,18 +90,98 @@ class ParadaEstadoServiceTest {
         verifyNoInteractions(paradas, historicosEntrega, estados);
     }
 
-    @Test
-    void siPedidosFallaNoConfirmaElEstadoLocal() {
+    @Test void motivoVacioEs400() {
+        when(transaccional.preparar(10, " ")).thenThrow(new BusinessException(HttpStatus.BAD_REQUEST,
+                ErrorCodes.SOLICITUD_INVALIDA, "El motivo del fallo es obligatorio."));
+
+        assertThatThrownBy(() -> service.registrarFallo(10, " ")).isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+        verify(transaccional).preparar(10, " ");
+        verifyNoInteractions(paradas, notificadorFallidoPedidos);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ENTREGADA,ENTREGADA", "ENTREGADA,FALLIDA", "FALLIDA,ENTREGADA", "FALLIDA,FALLIDA"})
+    void estadosFinalesSonInmutables(String estadoActual, String intento) {
+        Parada parada = "ENTREGADA".equals(intento)
+                ? prepararParada(estadoActual, "EN_CURSO")
+                : parada(estadoActual);
+        if ("ENTREGADA".equals(estadoActual) && "ENTREGADA".equals(intento)) {
+            when(mapper.toParada(any())).thenReturn(dto(parada));
+            assertThat(service.registrarEntrega(10).estado()).isEqualTo("ENTREGADA");
+        } else if ("FALLIDA".equals(intento)) {
+            when(transaccional.preparar(10, "motivo")).thenThrow(conflicto());
+            assertThatThrownBy(() -> service.registrarFallo(10, "motivo"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getStatus()).isEqualTo(HttpStatus.CONFLICT);
+        } else {
+            assertThatThrownBy(() -> service.registrarEntrega(10)).isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getStatus()).isEqualTo(HttpStatus.CONFLICT);
+        }
+        assertThat(parada.getEstado().getNombre()).isEqualTo(estadoActual);
+        verifyNoInteractions(notificadorPedidos, notificadorFallidoPedidos);
+        verify(paradas, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"PLANIFICADO,ENTREGADA", "PLANIFICADO,FALLIDA", "FINALIZADO,ENTREGADA", "FINALIZADO,FALLIDA"})
+    void paradaSoloSeResuelveSiEntregaEstaEnCurso(String estadoEntrega, String intento) {
+        Parada parada;
+        if ("FALLIDA".equals(intento)) {
+            parada = parada("PENDIENTE");
+            when(transaccional.preparar(10, "motivo")).thenThrow(conflicto());
+        } else {
+            parada = prepararParada("PENDIENTE", estadoEntrega);
+        }
+        assertThatThrownBy(() -> {
+            if ("FALLIDA".equals(intento)) {
+                service.registrarFallo(10, "motivo");
+            } else {
+                service.registrarEntrega(10);
+            }
+        }).isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(parada.getEstado().getNombre()).isEqualTo("PENDIENTE");
+        assertThat(parada.getFechaResolucion()).isNull();
+        verifyNoInteractions(notificadorPedidos);
+        if ("FALLIDA".equals(intento)) {
+            verify(transaccional).preparar(10, "motivo");
+            verifyNoInteractions(notificadorFallidoPedidos);
+        } else {
+            verifyNoInteractions(transaccional, notificadorFallidoPedidos);
+        }
+        verify(paradas, never()).save(any());
+    }
+
+    @Test void reintentoDeEntregaExitosaEsIdempotenteLocalmente() {
+        Parada parada = prepararParada("ENTREGADA", "EN_CURSO");
+        parada.setFechaResolucion(LocalDateTime.of(2026, 11, 23, 10, 30));
+        when(mapper.toParada(parada)).thenReturn(dto(parada));
+
+        var respuesta = service.registrarEntrega(10);
+
+        assertThat(respuesta.estado()).isEqualTo("ENTREGADA");
+        assertThat(respuesta.fechaResolucion()).isEqualTo(parada.getFechaResolucion());
+        verifyNoInteractions(notificadorPedidos);
+        verify(paradas, never()).save(any());
+    }
+
+    @Test void falloRemotoDejaLaParadaPendienteYSinPersistir() {
+        Parada parada = parada("PENDIENTE");
+        Instant fechaIntento = Instant.parse("2026-11-23T13:45:00Z");
         var preparacion = new ParadaFalloTransaccionalService.Preparacion(
-                10, 4, 101, "domicilio cerrado", Instant.parse("2026-11-23T13:45:00Z"), null);
+                10, 4, 101, "domicilio cerrado", fechaIntento, null);
         when(transaccional.preparar(10, "domicilio cerrado")).thenReturn(preparacion);
         doThrow(new ExternalServiceUnavailableException("pedidos-service no disponible"))
                 .when(notificadorFallidoPedidos).registrarIntentoFallido(101, 4, 10,
-                        "domicilio cerrado", preparacion.fechaIntento());
+                        "domicilio cerrado", fechaIntento);
 
         assertThatThrownBy(() -> service.registrarFallo(10, "domicilio cerrado"))
                 .isInstanceOf(ExternalServiceUnavailableException.class);
 
+        assertThat(parada.getEstado().getNombre()).isEqualTo("PENDIENTE");
+        assertThat(parada.getFechaResolucion()).isNull();
+        verify(paradas, never()).save(any());
         verify(transaccional, never()).confirmar(any());
     }
 
@@ -113,8 +198,7 @@ class ParadaEstadoServiceTest {
         verify(transaccional, never()).confirmar(any());
     }
 
-    @Test
-    void entregaInexistenteAlRegistrarExitoDevuelve404() {
+    @Test void paradaInexistenteEs404() {
         when(paradas.findById(99)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.registrarEntrega(99)).isInstanceOf(ResourceNotFoundException.class);
     }
@@ -124,6 +208,17 @@ class ParadaEstadoServiceTest {
         entrega.setIdEntrega(4);
         Parada parada = new Parada(entrega, 101, 20, estado(estado, "PARADA"), 1);
         parada.setCodParada(10);
+        return parada;
+    }
+
+    private Parada prepararParada(String estadoParada, String estadoEntrega) {
+        Parada parada = parada(estadoParada);
+        when(paradas.findById(10)).thenReturn(Optional.of(parada));
+        if ("PENDIENTE".equals(estadoParada)) {
+            when(historicosEntrega.findByEntrega_IdEntregaAndFechaFinIsNull(4))
+                    .thenReturn(Optional.of(new HistoricoEstadoEntrega(parada.getEntrega(),
+                            estado(estadoEntrega, "ENTREGA"), LocalDateTime.now(), null)));
+        }
         return parada;
     }
 
@@ -139,5 +234,10 @@ class ParadaEstadoServiceTest {
 
     private static Estado estado(String nombre, String ambito) {
         return new Estado(nombre, ambito);
+    }
+
+    private static BusinessException conflicto() {
+        return new BusinessException(HttpStatus.CONFLICT, ErrorCodes.TRANSICION_ESTADO_INVALIDA,
+                "La transición solicitada no es válida.");
     }
 }
