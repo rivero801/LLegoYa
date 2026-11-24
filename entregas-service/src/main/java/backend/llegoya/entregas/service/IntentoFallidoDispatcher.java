@@ -40,7 +40,7 @@ public class IntentoFallidoDispatcher {
         if (reclamada == null) throw new ExternalServiceUnavailableException(
                 "El comando de fallo ya está siendo procesado; quedará disponible para recuperación.");
         if (reclamada.getEstado() == IntentoFallidoPendiente.EstadoOperacion.COMPLETED) {
-            return paradas.confirmar(preparacion(reclamada));
+            return paradas.confirmar(preparacion(reclamada, request(reclamada)));
         }
         if (reclamada.getEstado() == IntentoFallidoPendiente.EstadoOperacion.FAILED) {
             throw new BusinessException(org.springframework.http.HttpStatus.CONFLICT,
@@ -91,16 +91,20 @@ public class IntentoFallidoDispatcher {
     }
 
     private ParadaConsultaDTO enviar(IntentoFallidoPendiente op) {
-        IntentoFallidoRequestDTO request = JSON.readValue(op.getPayload(), IntentoFallidoRequestDTO.class);
+        IntentoFallidoRequestDTO request = request(op);
         pedidos.registrarIntentoFallido(op.getNroPedido(), op.getIdEntrega(), op.getCodParada(),
                 request.motivo(), request.fechaIntento(), op.getClaveIdempotencia());
-        ParadaConsultaDTO respuesta = paradas.confirmar(preparacion(op));
+        ParadaConsultaDTO respuesta = paradas.confirmar(preparacion(op, request));
         store.completar(op.getId());
         return respuesta;
     }
 
-    private static ParadaFalloTransaccionalService.Preparacion preparacion(IntentoFallidoPendiente op) {
-        IntentoFallidoRequestDTO request = JSON.readValue(op.getPayload(), IntentoFallidoRequestDTO.class);
+    private static IntentoFallidoRequestDTO request(IntentoFallidoPendiente op) {
+        return JSON.readValue(op.getPayload(), IntentoFallidoRequestDTO.class);
+    }
+
+    private static ParadaFalloTransaccionalService.Preparacion preparacion(
+            IntentoFallidoPendiente op, IntentoFallidoRequestDTO request) {
         return new ParadaFalloTransaccionalService.Preparacion(op.getCodParada(), op.getIdEntrega(),
                 op.getNroPedido(), request.motivo(), request.fechaIntento(), null);
     }
