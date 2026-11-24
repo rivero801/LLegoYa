@@ -105,7 +105,7 @@ class EntregasSecurityTests {
         "GET, /paradas/501, OPERATOR_OR_DRIVER",
         "PATCH, /entregas/70/cierre, OPERATOR_OR_DRIVER",
         "PATCH, /entregas/70/inicio, DRIVER",
-        "PATCH, /paradas/501/entrega, DRIVER",
+        "PATCH, /paradas/501/entrega, OPERATOR_OR_DRIVER",
         "PATCH, /paradas/501/fallo, DRIVER"
     })
     void appliesDirectMatrix(String method, String path, String access) throws Exception {

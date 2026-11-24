@@ -251,10 +251,15 @@ class GatewayRoutingTests {
                 .expectBody().jsonPath("$.code").isEqualTo("NO_AUTENTICADO")
                 .jsonPath("$.correlationId").isEqualTo("missing-t12");
         web.patch().uri("/paradas/1/entrega")
-                .header("Authorization", "Bearer " + signed("llegoya-api", "llegoya-web", List.of("OPERADOR_LOGISTICO")))
+                .header("Authorization", "Bearer " + signed("llegoya-api", "llegoya-web", List.of("ADMINISTRADOR")))
                 .exchange().expectStatus().isForbidden().expectBody().jsonPath("$.code").isEqualTo("ACCESO_DENEGADO");
         assertThat(PEDIDOS_REQUESTS).isEmpty();
         assertThat(ENTREGAS_REQUESTS).isEmpty();
+
+        web.patch().uri("/paradas/1/entrega")
+                .header("Authorization", "Bearer " + signed("llegoya-api", "llegoya-web", List.of("OPERADOR_LOGISTICO")))
+                .exchange().expectStatus().isOk().expectBody(String.class).isEqualTo("entregas");
+        assertThat(ENTREGAS_REQUESTS).hasSize(1);
     }
 
     @Test

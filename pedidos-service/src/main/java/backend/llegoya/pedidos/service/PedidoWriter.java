@@ -232,8 +232,8 @@ public class PedidoWriter {
         Optional<ComandoPedidoAplicado> previo = comandoRepository.findByPedido_NroPedidoAndTipo(
                 nroPedido, ComandoPedidoAplicado.TIPO_ENTREGA);
         if (previo.isPresent() && !previo.get().representaMismaEntrega(
-                nroPedido, idEntrega, claveIdempotencia, codParada, fechaNormalizada)) {
-            throw conflictoComando("La entrega ya fue registrada con otros datos de parada o fecha.");
+                nroPedido, idEntrega, claveIdempotencia, codParada)) {
+            throw conflictoComando("La entrega ya fue registrada con otros datos de parada o clave.");
         }
 
         Pedido pedido = pedidoRepository.findWithLockByNroPedido(nroPedido)
@@ -241,8 +241,8 @@ public class PedidoWriter {
         previo = comandoRepository.findByPedido_NroPedidoAndTipo(nroPedido, ComandoPedidoAplicado.TIPO_ENTREGA);
         if (previo.isPresent()) {
             if (!previo.get().representaMismaEntrega(
-                    nroPedido, idEntrega, claveIdempotencia, codParada, fechaNormalizada)) {
-                throw conflictoComando("La entrega ya fue registrada con otros datos de parada o fecha.");
+                    nroPedido, idEntrega, claveIdempotencia, codParada)) {
+                throw conflictoComando("La entrega ya fue registrada con otros datos de parada o clave.");
             }
             return toResponse(pedido);
         }
