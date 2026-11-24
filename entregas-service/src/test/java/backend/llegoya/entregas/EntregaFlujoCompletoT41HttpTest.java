@@ -31,12 +31,20 @@ import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -54,6 +62,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"spring.jpa.open-in-view=false", "server.address=127.0.0.1"})
+@Tag("e2e")
 class EntregaFlujoCompletoT41HttpTest {
 
     private static final String MATRICULA = "TT410AA";
@@ -91,6 +100,8 @@ class EntregaFlujoCompletoT41HttpTest {
 
     @BeforeEach
     void prepararEscenario() {
+        direccion = 0;
+        deposito = 0;
         direccion = insertarYObtenerId("""
                 INSERT INTO direccion(calle, altura, ciudad, provincia, latitud, longitud)
                 VALUES ('Colectora Circunvalacion', 2750, 'Cordoba', 'Cordoba', -31.4, -64.1)
@@ -106,6 +117,7 @@ class EntregaFlujoCompletoT41HttpTest {
 
     @AfterEach
     void limpiarDatos() {
+        STUB.limpiarSincronizacion();
         if (deposito != 0) {
             String entregasVehiculo = "SELECT id_entrega FROM entrega WHERE cod_matricula = ?";
             db.update("DELETE FROM parada WHERE id_entrega IN (" + entregasVehiculo + ")", MATRICULA);
@@ -121,7 +133,7 @@ class EntregaFlujoCompletoT41HttpTest {
 
     @AfterAll
     static void liberarRecursos() {
-        STUB.servidor.stop(0);
+        STUB.cerrar();
         HTTP.close();
     }
 
@@ -170,6 +182,10 @@ class EntregaFlujoCompletoT41HttpTest {
         assertThat(respParada1.statusCode()).isEqualTo(200);
         assertThat(JSON.readTree(respParada1.body()).path("estado").asText()).isEqualTo("ENTREGADA");
         assertThat(STUB.estadosPedidos).containsEntry(nroPedidoParada1, "ENTREGADO");
+        var reintentoParada1 = patch("/paradas/" + codParada1 + "/entrega", null, REPARTIDOR);
+        assertThat(reintentoParada1.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(reintentoParada1.body()).path("estado").asText()).isEqualTo("ENTREGADA");
+        assertThat(STUB.confirmacionesPedidos).hasSize(1);
 
         // Aún falta la segunda parada: el cierre debe seguir rechazándose
         assertThat(patch("/entregas/" + idEntrega + "/cierre", "{}", REPARTIDOR).statusCode()).isEqualTo(409);
@@ -189,6 +205,12 @@ class EntregaFlujoCompletoT41HttpTest {
         assertThat(finalizada.path("fechaFin").isTextual()).isTrue();
         assertThat(estadoActualEntrega(idEntrega)).isEqualTo("FINALIZADO");
         assertThat(estadoActualVehiculo(MATRICULA)).isEqualTo("DISPONIBLE");
+        var cierreDuplicado = patch("/entregas/" + idEntrega + "/cierre", """
+                {"requiereMantenimiento":false}
+                """, REPARTIDOR);
+        assertThat(cierreDuplicado.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(cierreDuplicado.body()).path("code").asText())
+                .isEqualTo("TRANSICION_ESTADO_INVALIDA");
 
         var historial = db.queryForList("""
                 SELECT estado.nombre FROM historico_estado_entregas h
@@ -225,6 +247,13 @@ class EntregaFlujoCompletoT41HttpTest {
         assertThat(STUB.fallosPedidos).singleElement().satisfies(registro ->
                 assertThat(registro).contains(PEDIDO_REPLAN + ":" + idEntrega1 + ":" + codParada1
                         + ":parada-" + codParada1 + "-fallo"));
+        var reintentoFallo = patch("/paradas/" + codParada1 + "/fallo",
+                """
+                        {"motivo":"Destinatario ausente en primer intento"}
+                        """, REPARTIDOR);
+        assertThat(reintentoFallo.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(reintentoFallo.body()).path("estado").asText()).isEqualTo("FALLIDA");
+        assertThat(STUB.fallosPedidos).hasSize(1);
 
         // 3. Cerrar primera entrega -> FINALIZADO y vehículo DISPONIBLE
         var cierre1 = patch("/entregas/" + idEntrega1 + "/cierre", null, OPERADOR);
@@ -302,6 +331,99 @@ class EntregaFlujoCompletoT41HttpTest {
         assertThat(JSON.readTree(planificacionPosterior.body()).path("code").asText())
                 .isEqualTo("PEDIDO_YA_COMPROMETIDO");
         assertThat(entregasCerradas).hasSize(3).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void cierreConMantenimientoActualizaVehiculoYRespuesta() throws Exception {
+        var planificacion = post("/entregas", solicitudPlanificacion(MATRICULA, PEDIDO_1), OPERADOR);
+        assertThat(planificacion.statusCode()).isEqualTo(201);
+        JsonNode entrega = JSON.readTree(planificacion.body());
+        int idEntrega = entrega.path("idEntrega").asInt();
+        int codParada = entrega.path("paradas").get(0).path("codParada").asInt();
+
+        assertThat(patch("/entregas/" + idEntrega + "/inicio", null, REPARTIDOR).statusCode())
+                .isEqualTo(200);
+        assertThat(patch("/paradas/" + codParada + "/entrega", null, REPARTIDOR).statusCode())
+                .isEqualTo(200);
+
+        var cierre = patch("/entregas/" + idEntrega + "/cierre", """
+                {"requiereMantenimiento":true}
+                """, REPARTIDOR);
+        assertThat(cierre.statusCode()).isEqualTo(200);
+        JsonNode respuesta = JSON.readTree(cierre.body());
+        assertThat(respuesta.path("idEntrega").asInt()).isEqualTo(idEntrega);
+        assertThat(respuesta.path("estado").asText()).isEqualTo("FINALIZADO");
+        assertThat(respuesta.path("matricula").asText()).isEqualTo(MATRICULA);
+        assertThat(respuesta.path("fechaFin").isTextual()).isTrue();
+        assertThat(estadoActualEntrega(idEntrega)).isEqualTo("FINALIZADO");
+
+        var consultaVehiculo = get("/vehiculos/" + MATRICULA, OPERADOR);
+        assertThat(consultaVehiculo.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(consultaVehiculo.body()).path("estado").asText())
+                .isEqualTo("EN_MANTENIMIENTO");
+        assertThat(estadoActualVehiculo(MATRICULA)).isEqualTo("EN_MANTENIMIENTO");
+
+        var cierreDuplicado = patch("/entregas/" + idEntrega + "/cierre", """
+                {"requiereMantenimiento":true}
+                """, REPARTIDOR);
+        assertThat(cierreDuplicado.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(cierreDuplicado.body()).path("code").asText())
+                .isEqualTo("TRANSICION_ESTADO_INVALIDA");
+    }
+
+    @Test
+    void operadorNoPuedeIniciarUnaEntrega() throws Exception {
+        var respuesta = patch("/entregas/1/inicio", null, OPERADOR);
+
+        assertThat(respuesta.statusCode()).isEqualTo(403);
+        assertThat(JSON.readTree(respuesta.body()).path("code").asText())
+                .isEqualTo("ACCESO_DENEGADO");
+    }
+
+    @Test
+    void planificacionesConcurrentesNoAsignanElMismoVehiculoDosVeces() throws Exception {
+        var executor = Executors.newFixedThreadPool(2);
+        var inicio = new CountDownLatch(1);
+        STUB.sincronizarConsultasPedidos(2);
+
+        try {
+            var primera = executor.submit(() -> {
+                if (!inicio.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("No se liberó el inicio de la primera planificación.");
+                }
+                return post("/entregas", solicitudPlanificacion(MATRICULA, PEDIDO_1), OPERADOR);
+            });
+            var segunda = executor.submit(() -> {
+                if (!inicio.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("No se liberó el inicio de la segunda planificación.");
+                }
+                return post("/entregas", solicitudPlanificacion(MATRICULA, PEDIDO_2), OPERADOR);
+            });
+            inicio.countDown();
+
+            var respuestaPrimera = primera.get(45, TimeUnit.SECONDS);
+            var respuestaSegunda = segunda.get(45, TimeUnit.SECONDS);
+            assertThat(List.of(respuestaPrimera.statusCode(), respuestaSegunda.statusCode()))
+                    .containsExactlyInAnyOrder(201, 409);
+
+            var conflicto = respuestaPrimera.statusCode() == 409 ? respuestaPrimera : respuestaSegunda;
+            assertThat(JSON.readTree(conflicto.body()).path("code").asText())
+                    .isEqualTo("TRANSICION_ESTADO_INVALIDA");
+            Long entregasActivas = db.queryForObject("""
+                    SELECT COUNT(DISTINCT h.id_entrega)
+                    FROM historico_estado_entregas h
+                    JOIN entrega e ON e.id_entrega = h.id_entrega
+                    JOIN estado s ON s.id_estado = h.id_estado
+                    WHERE e.cod_matricula = ?
+                      AND h.fecha_fin IS NULL
+                      AND s.nombre IN ('PLANIFICADO', 'EN_CURSO')
+                    """, Long.class, MATRICULA);
+            assertThat(entregasActivas).isEqualTo(1L);
+        } finally {
+            inicio.countDown();
+            STUB.limpiarSincronizacion();
+            executor.shutdownNow();
+        }
     }
 
     private String estadoActualEntrega(int idEntrega) {
@@ -385,17 +507,20 @@ class EntregaFlujoCompletoT41HttpTest {
     private static final class Proveedores {
         final HttpServer servidor;
         final RSAKey firma;
+        final ExecutorService servidorExecutor = Executors.newCachedThreadPool();
         final List<String> iniciosPedidos = new CopyOnWriteArrayList<>();
         final List<String> confirmacionesPedidos = new CopyOnWriteArrayList<>();
         final List<String> fallosPedidos = new CopyOnWriteArrayList<>();
         final Map<Integer, String> estadosPedidos = new ConcurrentHashMap<>();
         final Map<Integer, Integer> intentosPedidos = new ConcurrentHashMap<>();
         volatile int deposito;
+        volatile CyclicBarrier sincronizadorConsultas;
 
         Proveedores() {
             try {
                 firma = new RSAKeyGenerator(2048).keyID("t41").generate();
                 servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+                servidor.setExecutor(servidorExecutor);
                 servidor.createContext("/certs", ex -> responder(ex, 200,
                         "{\"keys\":[" + firma.toPublicJWK().toJSONString() + "]}"));
                 servidor.createContext("/token", ex -> responder(ex, 200,
@@ -419,6 +544,40 @@ class EntregaFlujoCompletoT41HttpTest {
 
         String issuer() {
             return url() + "/realms/llegoya";
+        }
+
+        void cerrar() {
+            servidor.stop(0);
+            servidorExecutor.shutdownNow();
+        }
+
+        void sincronizarConsultasPedidos(int participantes) {
+            sincronizadorConsultas = new CyclicBarrier(participantes);
+        }
+
+        void limpiarSincronizacion() {
+            sincronizadorConsultas = null;
+        }
+
+        private void esperarConsultasSincronizadas() {
+            CyclicBarrier barrera = sincronizadorConsultas;
+            if (barrera == null) {
+                return;
+            }
+            try {
+                barrera.await(20, TimeUnit.SECONDS);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Se interrumpió la sincronización de consultas de pedidos.",
+                        exception);
+            } catch (BrokenBarrierException | TimeoutException exception) {
+                throw new IllegalStateException("No llegaron todas las consultas de pedidos concurrentes.",
+                        exception);
+            } finally {
+                if (sincronizadorConsultas == barrera) {
+                    sincronizadorConsultas = null;
+                }
+            }
         }
 
         String jwt(String rol) throws Exception {
@@ -485,6 +644,7 @@ class EntregaFlujoCompletoT41HttpTest {
                 return;
             }
 
+            esperarConsultasSincronizadas();
             String ids = query(ex).get("ids");
             var pedidos = new ArrayList<Map<String, Object>>();
             for (String id : ids.split(",")) {

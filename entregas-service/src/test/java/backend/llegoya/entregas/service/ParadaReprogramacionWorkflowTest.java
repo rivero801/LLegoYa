@@ -1,5 +1,18 @@
 package backend.llegoya.entregas.service;
 
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import org.mockito.Mock;
+import static org.mockito.Mockito.when;
+import org.mockito.junit.jupiter.MockitoExtension;
+
 import backend.llegoya.commons.dto.DireccionDTO;
 import backend.llegoya.commons.dto.PedidoResumenDTO;
 import backend.llegoya.commons.dto.PlanificarEntregaRequestDTO;
@@ -20,18 +33,6 @@ import backend.llegoya.entregas.repository.HistoricoEstadoEntregaRepository;
 import backend.llegoya.entregas.repository.ParadaRepository;
 import backend.llegoya.entregas.repository.VehiculoRepository;
 import backend.llegoya.entregas.routing.RutaPlanificada;
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Optional;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class ParadaReprogramacionWorkflowTest {
@@ -96,7 +97,7 @@ class ParadaReprogramacionWorkflowTest {
         assertThat(validada.pedidos()).hasSize(1);
 
         EntregaRepository entregasNuevas = org.mockito.Mockito.mock(EntregaRepository.class);
-        when(vehiculos.getReferenceById("AA111BB")).thenReturn(vehiculo);
+        when(entregasNuevas.existsByVehiculoInEntregaActiva("AA111BB")).thenReturn(false);
         when(estados.findByNombreAndAmbito("PLANIFICADO", "ENTREGA"))
                 .thenReturn(Optional.of(estado("PLANIFICADO", "ENTREGA")));
         when(estados.findByNombreAndAmbito("PENDIENTE", "PARADA"))
