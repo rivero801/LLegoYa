@@ -3,6 +3,15 @@ package backend.llegoya.entregas;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verify;
+
+import backend.llegoya.entregas.entity.Vehiculo;
+import backend.llegoya.entregas.repository.ReservaActivaRepository;
+import backend.llegoya.entregas.repository.VehiculoRepository;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
@@ -12,6 +21,8 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
@@ -37,9 +48,11 @@ import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -59,8 +72,12 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -79,6 +96,9 @@ class PlanificacionHttpTest {
 
     @LocalServerPort private int puerto;
     @Autowired private JdbcTemplate db;
+    @Autowired private EntityManager entidades;
+    @MockitoSpyBean private VehiculoRepository vehiculos;
+    @MockitoSpyBean private ReservaActivaRepository reservas;
     @Value("${spring.flyway.url}") private String migratorUrl;
     @Value("${spring.flyway.user}") private String migratorUser;
     @Value("${spring.flyway.password}") private String migratorPassword;
@@ -433,22 +453,36 @@ class PlanificacionHttpTest {
     }
 
     @Test
-    void filasDistintasCompitenPorLaReservaCanonica() throws Exception {
+    void filasDistintasCompitenPorLaReservaCanonicaYLaPerdedoraRecibe409() throws Exception {
         String variante = "\tzz928zz\t";
         var antes = conteos();
-        // Recrear la anomalía heredada únicamente para esta matrícula de prueba.
+        // V7 impide crear este duplicado. Se exceptúa solo la matrícula de la prueba.
         ddl("CREATE UNIQUE INDEX uk_vehiculo_resto_test ON vehiculo (matricula_canonica(cod_matricula)) "
                 + "WHERE matricula_canonica(cod_matricula) <> 'ZZ928ZZ'");
         ddl("DROP INDEX uk_vehiculo_matricula_canonica");
         try {
             altaVehiculo(variante);
-            var listas = new java.util.concurrent.CyclicBarrier(2);
+            // HTTP normal resuelve ambas matrículas a la misma fila. Solo se redirigen las
+            // dos lecturas del vehículo de la solicitud marcada, con el bloqueo real de JPA.
+            doAnswer(inv -> Optional.ofNullable(entidades.find(Vehiculo.class, variante)))
+                    .when(vehiculos).findById(argThat(this::seleccionarVarianteLegacy));
+            doAnswer(inv -> Optional.ofNullable(entidades.find(Vehiculo.class, variante, LockModeType.PESSIMISTIC_WRITE)))
+                    .when(vehiculos).findWithLockByCodMatricula(argThat(this::seleccionarVarianteLegacy));
+
+            var listas = new CyclicBarrier(2);
+            ReservaActivaRepository repositorio = AopTestUtils.getUltimateTargetObject(reservas);
+            doAnswer(inv -> {
+                listas.await(10, TimeUnit.SECONDS);
+                return inv.callRealMethod();
+            }).when(repositorio).reservarVehiculo(argThat(m -> MATRICULA.equals(m) || variante.equals(m)), anyInt());
             try (var tareas = Executors.newVirtualThreadPerTaskExecutor()) {
-                var primera = tareas.submit(() -> competirPorReserva(MATRICULA, PEDIDO_1, listas));
-                var segunda = tareas.submit(() -> competirPorReserva(variante, PEDIDO_2, listas));
-                assertThat(List.of(primera.get(15, TimeUnit.SECONDS), segunda.get(15, TimeUnit.SECONDS)))
-                        .containsExactlyInAnyOrder(true, false);
+                var primera = tareas.submit(() -> post(solicitud(MATRICULA, PEDIDO_1), OPERADOR));
+                var segunda = tareas.submit(() -> post(puerto, solicitud(variante, PEDIDO_2), OPERADOR, true));
+                verificarColision(List.of(primera.get(15, TimeUnit.SECONDS), segunda.get(15, TimeUnit.SECONDS)),
+                        "VEHICULO_NO_DISPONIBLE");
             }
+            verify(repositorio).reservarVehiculo(eq(MATRICULA), anyInt());
+            verify(repositorio).reservarVehiculo(eq(variante), anyInt());
             verificarFilasNuevas(antes, 1, 1);
         } finally {
             for (String tabla : List.of("reserva_pedido_activa", "reserva_vehiculo_activa", "parada",
@@ -463,34 +497,10 @@ class PlanificacionHttpTest {
         }
     }
 
-    private boolean competirPorReserva(String matricula, int pedido, java.util.concurrent.CyclicBarrier listas)
-            throws Exception {
-        try (var conexion = db.getDataSource().getConnection()) {
-            conexion.setAutoCommit(false);
-            try {
-                var datos = new JdbcTemplate(new SingleConnectionDataSource(conexion, true));
-                var reservas = new backend.llegoya.entregas.repository.ReservaActivaRepository(datos);
-                int entrega = datos.queryForObject("INSERT INTO entrega(cod_matricula) VALUES (?) RETURNING id_entrega",
-                        Integer.class, matricula);
-                datos.update("""
-                        INSERT INTO historico_estado_entregas(id_entrega, id_estado, fecha_inicio)
-                        SELECT ?, id_estado, CURRENT_TIMESTAMP FROM estado WHERE ambito='ENTREGA' AND nombre='PLANIFICADO'
-                        """, entrega);
-                datos.update("""
-                        INSERT INTO parada(id_entrega, nro_pedido, id_direccion, id_estado, orden)
-                        SELECT ?, ?, 81, id_estado, 1 FROM estado WHERE ambito='PARADA' AND nombre='PENDIENTE'
-                        """, entrega, pedido);
-                assertThat(reservas.reservarPedido(pedido, entrega)).isTrue();
-                listas.await(10, TimeUnit.SECONDS);
-                if (reservas.reservarVehiculo(matricula, entrega)) {
-                    conexion.commit();
-                    return true;
-                }
-                return false;
-            } finally {
-                conexion.rollback();
-            }
-        }
+    private boolean seleccionarVarianteLegacy(String matricula) {
+        return MATRICULA.equals(matricula)
+                && RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes atributos
+                && "true".equals(atributos.getRequest().getHeader("X-Test-Vehiculo-Legacy"));
     }
 
     @Test
@@ -890,9 +900,15 @@ class PlanificacionHttpTest {
     }
 
     private HttpResponse<String> post(int puertoHttp, String solicitud, String rol) throws Exception {
+        return post(puertoHttp, solicitud, rol, false);
+    }
+
+    private HttpResponse<String> post(int puertoHttp, String solicitud, String rol, boolean varianteLegacy)
+            throws Exception {
         var request = HttpRequest.newBuilder(url(puertoHttp, "/entregas"))
                 .timeout(Duration.ofSeconds(15)).header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(solicitud));
+        if (varianteLegacy) request.header("X-Test-Vehiculo-Legacy", "true");
         if (rol != null) request.header("Authorization", "Bearer " + STUB.jwt(rol));
         return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
