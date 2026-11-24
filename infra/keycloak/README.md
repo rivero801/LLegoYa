@@ -68,6 +68,8 @@ Repetí la prueba con el secreto de `llegoya-pedidos` y el comando `node verify-
 
 ## Actualizar un realm existente de T11
 
+Keycloak importa `llegoya-realm.json` solo cuando el realm todavía no existe. Si ya hay un volumen `keycloak-data`, cambiar el secreto en ese JSON no cambia el secreto guardado en Keycloak. En Compose, `LLEGOYA_ENTREGAS_CLIENT_SECRET` debe coincidir con el secreto actual del cliente `llegoya-interno`; si no coincide, las llamadas de Entregas a Pedidos fallan y la planificación responde `503`. Para conservar el realm y sus usuarios, copiá el secreto actual desde **Clients → llegoya-interno → Credentials** a `.env` como `LLEGOYA_ENTREGAS_CLIENT_SECRET=...` y recreá solo `entregas-service`. No hace falta eliminar volúmenes.
+
 El arranque con `--import-realm` conserva el realm existente. Para aplicar T12, obtené un token administrativo de corta duración con permiso para gestionar clientes, usuarios y roles del realm `llegoya`. Pasalo por stdin al script. El script crea el rol y el cliente faltantes, ajusta la configuración técnica y agrega las asignaciones necesarias. Conserva el secreto del cliente existente, los usuarios y el cliente web. Si detecta roles funcionales o administrativos en una cuenta técnica, informa la condición para que se revise su asignación.
 
 ```powershell
