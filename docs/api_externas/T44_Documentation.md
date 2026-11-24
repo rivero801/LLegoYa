@@ -78,4 +78,5 @@ when(openMeteoClient.getForecast(anyDouble(), anyDouble(), any(), any()))
 - [x] Se añaden los **fuentes de datos geográficos** y la **trazabilidad INT‑01 / F08**.
 
 ---
+
 *Documento corregido para cumplir con todas las observaciones del MR #31.*
