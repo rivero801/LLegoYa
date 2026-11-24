@@ -1,10 +1,11 @@
 # Stage 1: Build
-FROM eclipse-temurin:25-jdk AS builder
+FROM eclipse-temurin:25-jdk@sha256:ce2ef9d2d67a68de5e196d4de9d743327c44a10b57fe02ec39f572c652cacfd3 AS builder
 WORKDIR /build
 
 # Maven wrapper and POM files for dependency caching
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
+RUN chmod +x mvnw
 COPY llegoya-commons/pom.xml llegoya-commons/
 COPY api-gateway/pom.xml api-gateway/
 COPY pedidos-service/pom.xml pedidos-service/
@@ -20,7 +21,7 @@ COPY api-gateway/src api-gateway/src
 RUN ./mvnw clean package -DskipTests -B -pl llegoya-commons,api-gateway -am
 
 # Stage 2: Runtime
-FROM eclipse-temurin:25-jre
+FROM eclipse-temurin:25-jre@sha256:4ed132f6832e9804b123e89a849a7b4502756ae64a4ee08ebab939d9d5d0a9fa
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends curl \

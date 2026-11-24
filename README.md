@@ -132,6 +132,76 @@ El realm de desarrollo y las pruebas de los flujos OIDC se ejecutan de forma ind
 
 Para iniciar Pedidos o Entregas con persistencia, levantá PostgreSQL y configurá las credenciales del servicio según la [guía de PostgreSQL](infra/postgres/README.md). Las pruebas de contexto del reactor pueden ejecutarse sin PostgreSQL.
 
+## Levantar toda la plataforma (Docker Compose)
+
+### Prerrequisitos y alcance
+
+Instalá Docker Desktop (o Docker Engine) con Docker Compose v2 y asegurate de que el daemon esté iniciado. Compose construye las tres aplicaciones desde el reactor Maven con JDK 25 dentro de los Dockerfiles; no hace falta instalar Java localmente. La primera compilación descarga dependencias e imágenes y requiere acceso a Internet.
+
+Esta configuración raíz levanta la plataforma completa: PostgreSQL, Keycloak, Pedidos, Entregas y el Gateway. Los Compose de [PostgreSQL](infra/postgres/README.md) y [Keycloak](infra/keycloak/README.md) son opciones aisladas para desarrollar o probar esos componentes por separado.
+
+Desde un clon limpio no es necesario crear `.env`:
+
+```bash
+docker compose up --build -d
+```
+
+Los defaults de `.env.example` son credenciales exclusivas para desarrollo local; no las uses en otros entornos. Si querés personalizarlas, copiá el archivo a `.env` y editá sus valores.
+
+### Puertos y credenciales locales
+
+| Servicio | Acceso desde el host | Credenciales de desarrollo |
+|---|---|---|
+| API Gateway | `http://localhost:8080` | — |
+| Keycloak (administración local, loopback) | `http://127.0.0.1:8083` | `admin` / `admin_dev` |
+| PostgreSQL (administración local, loopback) | `127.0.0.1:5433` | `postgres` / `llegoya_postgres_dev` |
+
+Pedidos y Entregas no publican puertos al host; el Gateway y los servicios se comunican por la red privada de Compose. La base es `llegoya_db`; los roles fijos son `pedidos_app`, `pedidos_migrator`, `entregas_app` y `entregas_migrator`, con sus contraseñas de desarrollo visibles en `.env.example`. Los clientes técnicos importados en Keycloak son `llegoya-pedidos` (`pedidos_client_secret_dev`) y `llegoya-interno` (`entregas_client_secret_dev`). Estos secretos solo sirven con el realm de desarrollo importado con `--import-realm`; deben rotarse fuera de local.
+
+PostgreSQL y Keycloak se publican únicamente en `127.0.0.1` para depuración y administración local. Keycloak usa `KC_DB=dev-file`, adecuado solo para esta ejecución local.
+
+### Operación
+
+```bash
+docker compose ps
+docker compose logs -f
+docker compose down -v
+```
+
+`down -v` elimina también los volúmenes persistentes de PostgreSQL y Keycloak.
+
+Los healthchecks HTTP aceptan las respuestas que indiquen que el servidor embebido está vivo y atendiendo (`200`, `401` o `403`; el Gateway también admite `404` en su endpoint de salud protegido). Compose espera la salud de Keycloak y los dos servicios antes de habilitar el Gateway. La ruta Actuator puede estar protegida por JWT; el healthcheck comprueba disponibilidad HTTP del servidor, no la salud funcional de dependencias externas.
+
+El script opcional de verificación de permisos de PostgreSQL está montado en el contenedor. Para ejecutarlo manualmente:
+
+```bash
+docker compose exec postgres sh /opt/llegoya/verify-access.sh
+```
+
+### Smoke test: Gateway, token y llamadas entre servicios
+
+Sin token, la ruta protegida de pedidos debe devolver `401`:
+
+```bash
+curl -i http://localhost:8080/pedidos
+```
+
+Obtené tokens técnicos desde el endpoint local de Keycloak. En PowerShell podés usar `curl.exe` y guardar el token de la respuesta JSON; en Bash, por ejemplo:
+
+```bash
+PEDIDOS_TOKEN=$(curl -s -X POST http://127.0.0.1:8083/realms/llegoya/protocol/openid-connect/token \
+  -H 'Content-Type: application/x-www-form-urlencoded' \
+  -d 'grant_type=client_credentials' -d 'client_id=llegoya-pedidos' \
+  -d 'client_secret=pedidos_client_secret_dev' | jq -r .access_token)
+
+INTERNO_TOKEN=$(curl -s -X POST http://127.0.0.1:8083/realms/llegoya/protocol/openid-connect/token \
+  -H 'Content-Type: application/x-www-form-urlencoded' \
+  -d 'grant_type=client_credentials' -d 'client_id=llegoya-interno' \
+  -d 'client_secret=entregas_client_secret_dev' | jq -r .access_token)
+```
+
+Usá el token `llegoya-pedidos` para la llamada que Pedidos realiza hacia Entregas, y `llegoya-interno` para la llamada que Entregas realiza hacia Pedidos. Las rutas de negocio y métodos disponibles dependen de los controladores incorporados por las tareas funcionales; el smoke test completo consiste en invocar una ruta protegida en cada servicio que delegue al otro. Por ejemplo, al crear una entrega desde Pedidos, su cliente técnico solicita token `llegoya-pedidos` y llama a `entregas-service`; al ejecutar una operación de Entregas que consulta pedidos, usa `llegoya-interno` para llamar a `pedidos-service`. Ambos servicios solo son alcanzables por sus nombres DNS internos de Compose.
+
 
 ## Contribuir
 
