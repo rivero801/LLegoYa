@@ -17,16 +17,16 @@ Ejemplo de solicitud:
   "valorDeclarado": 12000.0,
   "esFragil": true,
   "direccionDestino": {
-    "calle": "Av. Rafael Núñez",
-    "altura": 4320,
+    "calle": "Avenida Rafael Núñez",
+    "altura": 4541,
     "piso": null,
     "departamento": null,
     "barrio": "Cerro de las Rosas",
     "ciudad": "Córdoba",
     "provincia": "Córdoba",
     "codigoPostal": "X5009",
-    "latitud": null,
-    "longitud": null
+    "latitud": -31.3662,
+    "longitud": -64.2345
   }
 }
 ```
@@ -35,7 +35,7 @@ Responde `201 Created`, `Location: /pedidos/{nroPedido}` y el pedido creado junt
 
 ## Consultas
 
-- `GET /pedidos/{id}/historial-estados`: historial cronologico del pedido, reservado al rol `OPERADOR_LOGISTICO` (T20).
+- `GET /pedidos/{id}/historial-estados`: historial cronológico del pedido, reservado al rol `OPERADOR_LOGISTICO` (T20).
 - `GET /pedidos?estado=PENDIENTE&idDeposito=4`: lista pedidos; ambos filtros son opcionales y se pueden combinar.
 - `GET /pedidos/{id}`: obtiene un pedido por número.
 - `GET /pedidos?ids=101,102`: consulta por lote para `entregas-service`. Rechaza listas vacías, valores no enteros o no positivos, duplicados (`400 PARAMETRO_IDS_INVALIDO`) e IDs inexistentes (`404 PEDIDOS_NO_ENCONTRADOS`, todo o nada). Conserva el orden solicitado y responde `PedidoResumenDTO`.
@@ -60,4 +60,4 @@ Los estados aceptados como filtro son `PENDIENTE`, `EN_RUTA`, `ENTREGADO`, `DEVU
 
 Los endpoints de gestión requieren el rol `OPERADOR_LOGISTICO`; la consulta de seguimiento es pública mediante token. La consulta individual y por lote también admite identidad técnica según la política T12. Las llamadas de Pedidos a Entregas usan `TechnicalHttpClient` con Client Credentials.
 
-Springdoc publica OpenAPI en `/v3/api-docs` y Swagger UI en `/swagger-ui.html`.
+Springdoc genera OpenAPI en `/v3/api-docs` y Swagger UI en `/swagger-ui.html`, pero la política de seguridad deniega esas rutas en acceso directo y el Gateway no las publica.
