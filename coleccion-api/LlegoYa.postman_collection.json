@@ -197,7 +197,7 @@
         {
           "request": {
             "body": {
-              "raw": "{\n  \"codMatricula\": \"T42V1-{{$guid}}\",\n  \"depositoId\": \"{{depositoAId}}\",\n  \"volumenMaximo\": 10,\n  \"pesoMaximo\": 500\n}",
+              "raw": "{\n  \"codMatricula\": \"T42V1-{{$timestamp}}\",\n  \"depositoId\": \"{{depositoAId}}\",\n  \"volumenMaximo\": 10,\n  \"pesoMaximo\": 500\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -244,7 +244,7 @@
         {
           "request": {
             "body": {
-              "raw": "{\n  \"codMatricula\": \"T42V2-{{$guid}}\",\n  \"depositoId\": \"{{depositoAId}}\",\n  \"volumenMaximo\": 1,\n  \"pesoMaximo\": 50\n}",
+              "raw": "{\n  \"codMatricula\": \"T42V2-{{$timestamp}}\",\n  \"depositoId\": \"{{depositoAId}}\",\n  \"volumenMaximo\": 1,\n  \"pesoMaximo\": 50\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -291,7 +291,7 @@
         {
           "request": {
             "body": {
-              "raw": "{\n  \"codMatricula\": \"T42V3-{{$guid}}\",\n  \"depositoId\": \"{{depositoAId}}\",\n  \"volumenMaximo\": 10,\n  \"pesoMaximo\": 500\n}",
+              "raw": "{\n  \"codMatricula\": \"T42V3-{{$timestamp}}\",\n  \"depositoId\": \"{{depositoAId}}\",\n  \"volumenMaximo\": 10,\n  \"pesoMaximo\": 500\n}",
               "options": {
                 "raw": {
                   "language": "json"

@@ -53,6 +53,11 @@ class VehiculoControllerTest {
                 "{\"codMatricula\":\"AA111BB\",\"depositoId\":1,\"pesoMaximo\":1,\"volumenMaximo\":-8}");
     }
 
+    @Test void altaRechazaMatriculaDeMasDe20Caracteres() throws Exception {
+        requestInvalido("POST", "/vehiculos",
+                "{\"codMatricula\":\"123456789012345678901\",\"depositoId\":1,\"pesoMaximo\":1,\"volumenMaximo\":8}");
+    }
+
     @Test void edicionRechazaPesoNegativo() throws Exception {
         requestInvalido("PUT", "/vehiculos/AA111BB",
                 "{\"codMatricula\":\"AA111BB\",\"depositoId\":1,\"pesoMaximo\":-1,\"volumenMaximo\":8}");
@@ -61,6 +66,11 @@ class VehiculoControllerTest {
     @Test void edicionRechazaVolumenNegativo() throws Exception {
         requestInvalido("PUT", "/vehiculos/AA111BB",
                 "{\"codMatricula\":\"AA111BB\",\"depositoId\":1,\"pesoMaximo\":1,\"volumenMaximo\":-8}");
+    }
+
+    @Test void edicionRechazaMatriculaDeMasDe20Caracteres() throws Exception {
+        requestInvalido("PUT", "/vehiculos/AA111BB",
+                "{\"codMatricula\":\"123456789012345678901\",\"depositoId\":1,\"pesoMaximo\":1,\"volumenMaximo\":8}");
     }
 
     @Test void vehiculoInexistenteResponde404() throws Exception {
