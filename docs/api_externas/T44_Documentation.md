@@ -34,10 +34,10 @@ Crear una documentación **audit‑ready** de todas las APIs externas usadas por
 ## Manejo de fallas y resiliencia
 | Tipo de falla | Síntoma | Acción requerida | Auditoría |
 |---------------|---------|------------------|-----------|
-| **Timeout (>5 s)** de cualquier API externa | Se supera el tiempo máximo de espera (connect‑timeout = 2 s, read‑timeout = 5 s) | Cancelar la llamada y **abortar** la operación; no se escribe nada en la base. | Registro en `audit.log` con código `timeout`. |
-| **Error 5xx** (p. ej. 503 Service Unavailable) | La API responde con error de servidor o redirección 3xx | **No se reintenta**; la operación se marca como fallida y la transacción no se abre. | Registro con `external_failure` y detalle del código. |
-| **Error de validación climática** (ej. precipitación > umbral) | Condiciones climáticas críticas según RN02 | Se aborta la escritura y se notifica al cliente. | Entrada de auditoría `climate_block`. |
-| **Error de validación de entrada** | Dirección incompleta o formato inválido | Lanza `422 GEOCODIFICACION_FALLIDA` o `422 CLIMA_ADVERSO`. | Registro de auditoría correspondiente. |
+| **Timeout (>5 s)** de cualquier API externa | Se supera el tiempo máximo de espera (connect‑timeout = 2 s, read‑timeout = 5 s) | Cancelar la llamada y **abortar** la operación; no se escribe nada en la base. | Registro en `audit.log` con código `timeout`.
+| **Error 5xx** (p. ej. 503 Service Unavailable) | La API responde con error de servidor o redirección 3xx | **No se reintenta**; la operación se marca como fallida y la transacción no se abre. | Registro con `external_failure` y detalle del código.
+| **Error de validación climática** (ej. precipitación > umbral) | Condiciones climáticas críticas según RN02 | Se aborta la escritura y se notifica al cliente. | Entrada de auditoría `climate_block`.
+| **Error de validación de entrada** | Dirección incompleta o formato inválido | Lanza `422 GEOCODIFICACION_FALLIDA` o `422 CLIMA_ADVERSO`. | Registro de auditoría correspondiente.
 
 > **Importante:** No se implementan **reintentos con back‑off**, **circuit breakers**, **RateLimiter** ni **alertas a Slack** en la lógica actual. Estas referencias fueron eliminadas del documento porque el código no las contiene.
 
@@ -78,5 +78,4 @@ when(openMeteoClient.getForecast(anyDouble(), anyDouble(), any(), any()))
 - [x] Se añaden los **fuentes de datos geográficos** y la **trazabilidad INT‑01 / F08**.
 
 ---
-
 *Documento corregido para cumplir con todas las observaciones del MR #31.*
