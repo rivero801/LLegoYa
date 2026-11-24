@@ -15,7 +15,9 @@ import backend.llegoya.entregas.repository.EntregaRepository;
 import backend.llegoya.entregas.repository.EstadoRepository;
 import backend.llegoya.entregas.repository.HistoricoEstadoEntregaRepository;
 import backend.llegoya.entregas.repository.ParadaRepository;
+import backend.llegoya.entregas.repository.ReservaActivaRepository;
 import backend.llegoya.entregas.repository.VehiculoRepository;
+import jakarta.persistence.EntityManager;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -49,6 +51,12 @@ class EntregasServiceApplicationTests {
 
     @MockitoBean
     private VehiculoRepository vehiculoRepository;
+
+    @MockitoBean
+    private ReservaActivaRepository reservaActivaRepository;
+
+    @MockitoBean
+    private EntityManager entityManager;
 
     @Autowired
     private CorrelationIdFilter correlationIdFilter;

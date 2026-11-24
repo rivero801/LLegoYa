@@ -132,21 +132,38 @@ public class PlanificacionValidacionService {
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCodes.RECURSO_NO_ENCONTRADO,
                         "El depósito " + idDeposito + " no existe."));
         if (!Boolean.TRUE.equals(deposito.getActivo())) {
-            throw new UnprocessableEntityException(ErrorCodes.DEPOSITO_INCOMPATIBLE,
-                    "El depósito " + idDeposito + " se encuentra inactivo.");
+            throw depositoInactivo(idDeposito);
         }
         return deposito;
     }
 
     private Vehiculo validarVehiculo(String codMatricula, Deposito deposito) {
         Vehiculo vehiculo = vehiculoService.obtenerDisponibleParaAsignacion(codMatricula);
-        if (vehiculo.getDeposito() == null || !vehiculo.getDeposito().getIdDeposito().equals(deposito.getIdDeposito())) {
-            Integer vehiculoDepId = vehiculo.getDeposito() != null ? vehiculo.getDeposito().getIdDeposito() : null;
+        validarDepositoVehiculo(vehiculo, deposito.getIdDeposito());
+        return vehiculo;
+    }
+
+    void revalidarVehiculo(Vehiculo vehiculo, ResultadoValidacionPlanificacion validada) {
+        vehiculoService.exigirDisponible(vehiculo);
+        Integer idDeposito = validada.deposito().getIdDeposito();
+        validarDepositoVehiculo(vehiculo, idDeposito);
+        depositoRepository.findByIdDepositoAndActivoTrue(idDeposito)
+                .orElseThrow(() -> depositoInactivo(idDeposito));
+        validarCapacidad(vehiculo, validada.totalPeso(), validada.totalVolumen());
+    }
+
+    private static UnprocessableEntityException depositoInactivo(Integer idDeposito) {
+        return new UnprocessableEntityException(ErrorCodes.DEPOSITO_INCOMPATIBLE,
+                "El depósito " + idDeposito + " se encuentra inactivo.");
+    }
+
+    private void validarDepositoVehiculo(Vehiculo vehiculo, Integer idDeposito) {
+        Integer vehiculoDepId = vehiculo.getDeposito() != null ? vehiculo.getDeposito().getIdDeposito() : null;
+        if (!idDeposito.equals(vehiculoDepId)) {
             throw new UnprocessableEntityException(ErrorCodes.DEPOSITO_INCOMPATIBLE,
                     "El vehículo " + vehiculo.getCodMatricula() + " pertenece al depósito " + vehiculoDepId
-                            + ", incompatible con el depósito de planificación " + deposito.getIdDeposito() + ".");
+                            + ", incompatible con el depósito de planificación " + idDeposito + ".");
         }
-        return vehiculo;
     }
 
     private void validarNoAsignacionActiva(List<Integer> pedidosIds) {
@@ -198,6 +215,11 @@ public class PlanificacionValidacionService {
             totalVolumen = totalVolumen.add(BigDecimal.valueOf(pedido.volumen()));
         }
 
+        validarCapacidad(vehiculo, totalPeso, totalVolumen);
+        return new TotalesCapacidad(totalPeso, totalVolumen);
+    }
+
+    private void validarCapacidad(Vehiculo vehiculo, BigDecimal totalPeso, BigDecimal totalVolumen) {
         if (!esMagnitudPositivaYFinita(vehiculo.getCapacidadPeso())) {
             throw capacidadLocalInvalida("peso", vehiculo);
         }
@@ -219,8 +241,6 @@ public class PlanificacionValidacionService {
                     "El volumen total de los pedidos (" + totalVolumen.toPlainString() + " m³) supera la capacidad máxima del vehículo "
                             + vehiculo.getCodMatricula() + " (" + capacidadVolumen.toPlainString() + " m³).");
         }
-
-        return new TotalesCapacidad(totalPeso, totalVolumen);
     }
 
     private record TotalesCapacidad(BigDecimal peso, BigDecimal volumen) {}

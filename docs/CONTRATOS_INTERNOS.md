@@ -158,7 +158,7 @@ La consulta por lote forma parte obligatoria del contrato interno para que `entr
 ### 2.3. Contrato de Planificación y Reserva (`POST /entregas`)
 
 #### Alcance en T04 respecto a la reserva de pedidos
-`PEDIDO` no incorpora un estado `RESERVADO`; permanece en `PENDIENTE` hasta que la entrega inicia recorrido (`EN_RUTA`). No hay un endpoint de reserva en `pedidos-service`. Entregas considera reservado un pedido cuando crea una `ENTREGA` `PLANIFICADO` y sus `PARADA`s `PENDIENTE`. La planificación comprueba que no haya paradas activas previas, pero la base no tiene una restricción única que proteja ese chequeo ante dos planificaciones concurrentes. Mientras esté planificado, el pedido puede seguir modificándose o cancelándose en Pedidos, que no consulta esa reserva.
+`PEDIDO` no incorpora un estado `RESERVADO`; permanece en `PENDIENTE` hasta que la entrega inicia recorrido (`EN_RUTA`). No hay un endpoint de reserva en `pedidos-service`. Entregas registra en una sola transacción la entrega, el historial, las paradas y las reservas exclusivas de los pedidos y de la matrícula canónica. Mientras esté planificado, el pedido puede seguir modificándose o cancelándose en Pedidos, que no consulta esa reserva.
 
 - **Endpoint:** `POST /entregas` (expuesto en `entregas-service` y enrutado por `api-gateway`)
 - **Roles aceptados:** `OPERADOR_LOGISTICO`
@@ -345,7 +345,7 @@ Todos los comandos `PATCH` internos incluyen:
 2. Invoca el endpoint obligatorio por lote `GET /pedidos?ids=...` en `pedidos-service`.
 3. Valida: existencia de todos los IDs, estado `PENDIENTE`, mismo `id_Deposito` que el vehículo (**RN07**), ausencia de paradas activas en entregas `PLANIFICADO`/`EN_CURSO` (**RN07**) y suma de `peso`/`volumen` dentro de la capacidad del vehículo (**RN06**).
 4. Usa coordenadas provistas; solo intenta geocodificar las direcciones incompletas si Nominatim está habilitado. Calcula la ruta con OSRM y consulta Open-Meteo (**RN02**).
-5. Persiste localmente en transacción `ENTREGA` (`PLANIFICADO`) y `PARADA`s (`PENDIENTE`), almacenando en cada parada el `nro_Pedido`, el `id_Direccion` de destino tomado de `PEDIDO.id_Direccion` (`direccionDestino.idDireccion`) y su `orden` de visita, materializando así la reserva.
+5. Persiste localmente en transacción `ENTREGA` (`PLANIFICADO`) y `PARADA`s (`PENDIENTE`), almacenando en cada parada el `nro_Pedido`, el `id_Direccion` de destino tomado de `PEDIDO.id_Direccion` (`direccionDestino.idDireccion`) y su `orden` de visita, y adquiere las reservas de vehículo y pedidos.
 
 ### 3.2. Inicio de Entrega (`PATCH /entregas/{id}/inicio`)
 1. `entregas-service` verifica `ENTREGA == PLANIFICADO` y `VEHICULO == DISPONIBLE`.
@@ -368,4 +368,4 @@ Todos los comandos `PATCH` internos incluyen:
 | **`pedidos-service` no responde al planificar (`POST /entregas`)** | Timeouts acotados (`connectTimeout = 2s`, `readTimeout = 5s`). No se persiste ninguna entrega ni parada; retorna `503 Service Unavailable`. |
 | **Falla parcial al iniciar recorrido (`PATCH /entregas/{id}/inicio`)** | Si falla la llamada en el segundo pedido, `entregas-service` mantiene `ENTREGA` en `PLANIFICADO` y `VEHICULO` en `DISPONIBLE`. Al reintentar el inicio, el primer pedido responde `200 OK` por idempotencia y se completa el segundo. |
 | **Corte de red al resolver parada (`PATCH /paradas/{id}/...`)** | `entregas-service` ejecuta hasta **2 reintentos** con backoff corto (`300 ms`, `600 ms`) usando la misma clave `codParada`. Si persiste el fallo, la parada queda en `PENDIENTE` y devuelve `503 Service Unavailable` al repartidor. Si `pedidos-service` ya había procesado el intento antes del corte, el reintento posterior es idempotente y no duplica `cant_Intentos_Fallidos`. |
-| **Planificación concurrente del mismo pedido** | Cada solicitud comprueba si el pedido ya figura en una entrega `PLANIFICADO` o `EN_CURSO` y, si la encuentra, rechaza con `409 Conflict`. El esquema no impone unicidad para esta reserva, así que dos solicitudes simultáneas pueden superar la lectura previa; no se garantiza exclusión atómica frente a esa carrera. |
+| **Planificación concurrente del mismo pedido o vehículo** | La planificación perdedora se revierte y devuelve HTTP 409 con `PEDIDO_YA_COMPROMETIDO` o `VEHICULO_NO_DISPONIBLE`. |

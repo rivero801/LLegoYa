@@ -17,6 +17,7 @@ import backend.llegoya.entregas.repository.EntregaRepository;
 import backend.llegoya.entregas.repository.EstadoRepository;
 import backend.llegoya.entregas.repository.HistoricoEstadoEntregaRepository;
 import backend.llegoya.entregas.repository.ParadaRepository;
+import backend.llegoya.entregas.repository.ReservaActivaRepository;
 import backend.llegoya.entregas.repository.VehiculoRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -35,6 +36,7 @@ public class EntregaEstadoService {
     private final EstadoRepository estadoRepository;
     private final ParadaRepository paradaRepository;
     private final VehiculoRepository vehiculoRepository;
+    private final ReservaActivaRepository reservas;
     private final ConsultaEntregaMapper consultaEntregaMapper;
     private final NotificadorInicioRutaPedidos notificadorInicioRutaPedidos;
 
@@ -43,6 +45,7 @@ public class EntregaEstadoService {
                                 EstadoRepository estadoRepository,
                                 ParadaRepository paradaRepository,
                                 VehiculoRepository vehiculoRepository,
+                                ReservaActivaRepository reservas,
                                 ConsultaEntregaMapper consultaEntregaMapper,
                                 NotificadorInicioRutaPedidos notificadorInicioRutaPedidos) {
         this.entregaRepository = entregaRepository;
@@ -50,16 +53,14 @@ public class EntregaEstadoService {
         this.estadoRepository = estadoRepository;
         this.paradaRepository = paradaRepository;
         this.vehiculoRepository = vehiculoRepository;
+        this.reservas = reservas;
         this.consultaEntregaMapper = consultaEntregaMapper;
         this.notificadorInicioRutaPedidos = notificadorInicioRutaPedidos;
     }
 
     public Entrega iniciar(Integer idEntrega) {
         Entrega entrega = buscar(idEntrega);
-        HistoricoEstadoEntrega vigente = buscarEstadoVigente(idEntrega);
-        if (!EstadoEntrega.PLANIFICADO.name().equals(vigente.getEstado().getNombre())) {
-            throw transicionInvalida("Solo se puede iniciar una entrega en estado PLANIFICADO.");
-        }
+        exigirPlanificada(buscarEstadoVigente(idEntrega));
         if (!EstadoVehiculo.DISPONIBLE.name().equals(entrega.getVehiculo().getEstado().getNombre())) {
             throw transicionInvalida("El vehículo asignado no está DISPONIBLE.");
         }
@@ -71,12 +72,16 @@ public class EntregaEstadoService {
             notificadorInicioRutaPedidos.iniciarRuta(parada.getNroPedido(), idEntrega, parada.getCodParada());
         }
 
+        // La entrega pudo avanzar mientras se notificaba a Pedidos.
+        Vehiculo vehiculo = bloquearVehiculo(entrega);
+        HistoricoEstadoEntrega vigente = buscarEstadoVigente(idEntrega);
+        exigirPlanificada(vigente);
         LocalDateTime ahora = LocalDateTime.now();
         cambiarHistorial(entrega, vigente, estadoEnCurso, ahora);
         entrega.setFechaInicio(ahora);
         entrega.setFechaFin(null);
-        entrega.getVehiculo().setEstado(estadoEnViaje);
-        vehiculoRepository.save(entrega.getVehiculo());
+        vehiculo.setEstado(estadoEnViaje);
+        vehiculoRepository.save(vehiculo);
         entregaRepository.save(entrega);
         return entrega;
     }
@@ -92,10 +97,10 @@ public class EntregaEstadoService {
 
     private Entrega finalizar(Integer idEntrega, boolean requiereMantenimiento) {
         Entrega entrega = buscar(idEntrega);
-        Vehiculo vehiculo = entrega.getVehiculo();
-        if (vehiculo == null) {
+        if (entrega.getVehiculo() == null) {
             throw transicionInvalida("No se puede finalizar la entrega porque no tiene un vehículo asignado.");
         }
+        Vehiculo vehiculo = bloquearVehiculo(entrega);
         HistoricoEstadoEntrega vigente = buscarEstadoVigente(idEntrega);
         if (!EstadoEntrega.EN_CURSO.name().equals(vigente.getEstado().getNombre())) {
             throw transicionInvalida("Solo se puede finalizar una entrega en estado EN_CURSO.");
@@ -130,6 +135,7 @@ public class EntregaEstadoService {
         vehiculo.setEstado(estadoVehiculoDestino);
         vehiculoRepository.save(vehiculo);
         entregaRepository.save(entrega);
+        reservas.liberarPorEntrega(idEntrega);
         return entrega;
     }
 
@@ -147,9 +153,21 @@ public class EntregaEstadoService {
                 .orElseThrow(() -> new ResourceNotFoundException("La entrega " + idEntrega + " no existe."));
     }
 
+    private Vehiculo bloquearVehiculo(Entrega entrega) {
+        String matricula = entrega.getVehiculo().getCodMatricula();
+        return vehiculoRepository.findWithLockByCodMatricula(matricula)
+                .orElseThrow(() -> new ResourceNotFoundException("El vehículo " + matricula + " no existe."));
+    }
+
     private HistoricoEstadoEntrega buscarEstadoVigente(Integer idEntrega) {
         return historicoRepository.findByEntrega_IdEntregaAndFechaFinIsNull(idEntrega)
                 .orElseThrow(() -> transicionInvalida("La entrega no tiene un estado vigente."));
+    }
+
+    private static void exigirPlanificada(HistoricoEstadoEntrega vigente) {
+        if (!EstadoEntrega.PLANIFICADO.name().equals(vigente.getEstado().getNombre())) {
+            throw transicionInvalida("Solo se puede iniciar una entrega en estado PLANIFICADO.");
+        }
     }
 
     private Estado buscarEstado(String nombre, String ambito) {
