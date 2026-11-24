@@ -68,13 +68,14 @@ public class VehiculoService {
 
     public VehiculoDTO actualizar(String matriculaActual, ActualizarVehiculoRequest request) {
         Vehiculo vehiculo = buscar(matriculaActual);
+        String matriculaCanonica = vehiculo.getCodMatricula();
         String nuevaMatricula = normalizarMatricula(request.codMatricula());
         Deposito nuevoDeposito = buscarDepositoActivo(request.depositoId());
-        if (!vehiculo.getCodMatricula().equalsIgnoreCase(nuevaMatricula)) {
-            if (!entregaRepository.findByVehiculo_CodMatricula(matriculaActual).isEmpty()) {
+        if (!matriculaCanonica.equalsIgnoreCase(nuevaMatricula)) {
+            if (!entregaRepository.findByVehiculo_CodMatricula(matriculaCanonica).isEmpty()) {
                 throw conflicto("No se puede cambiar la matrícula de un vehículo con entregas asociadas.");
             }
-            if (vehiculoRepository.existsByCodMatriculaIgnoreCaseAndCodMatriculaNot(nuevaMatricula, matriculaActual)) {
+            if (vehiculoRepository.existsByCodMatriculaIgnoreCaseAndCodMatriculaNot(nuevaMatricula, matriculaCanonica)) {
                 throw matriculaDuplicada(nuevaMatricula);
             }
             vehiculoRepository.delete(vehiculo);
@@ -83,7 +84,7 @@ public class VehiculoService {
             return mapper.toDto(vehiculoRepository.save(reemplazo));
         }
         if (!nuevoDeposito.getIdDeposito().equals(vehiculo.getDeposito().getIdDeposito())
-                && tieneEntregaActiva(matriculaActual)) {
+                && tieneEntregaActiva(matriculaCanonica)) {
             throw conflicto("No se puede cambiar el depósito de un vehículo con una entrega activa.");
         }
         vehiculo.setCodMatricula(nuevaMatricula);
@@ -105,7 +106,7 @@ public class VehiculoService {
         if (!transicionPermitida) {
             throw conflicto("La transición de " + estadoActual + " a " + nuevoEstado + " no está permitida.");
         }
-        if (tieneEntregaActiva(matricula)) {
+        if (tieneEntregaActiva(vehiculo.getCodMatricula())) {
             throw conflicto("No se puede cambiar la disponibilidad de un vehículo con una entrega activa.");
         }
         vehiculo.setEstado(buscarEstado(nuevoEstado));
@@ -128,7 +129,7 @@ public class VehiculoService {
         Vehiculo vehiculo = buscar(matricula);
         String estadoActual = vehiculo.getEstado().getNombre();
         if ((!"DISPONIBLE".equals(estadoActual) && !"EN_MANTENIMIENTO".equals(estadoActual))
-                || tieneEntregaActiva(matricula)) {
+                || tieneEntregaActiva(vehiculo.getCodMatricula())) {
             throw conflicto("No se puede dar de baja un vehículo en viaje o comprometido en una entrega.");
         }
         vehiculo.setEstado(buscarEstado(EstadoVehiculo.DE_BAJA));

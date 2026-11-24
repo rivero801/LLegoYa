@@ -88,6 +88,26 @@ class ParadaEstadoServiceTest {
             assertThatThrownBy(() -> service.registrarEntrega(10)).isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getStatus()).isEqualTo(HttpStatus.CONFLICT);
         }
+        assertThat(parada.getEstado().getNombre()).isEqualTo(estadoActual);
+        verifyNoInteractions(notificadorPedidos);
+        verify(paradas, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"PLANIFICADO,ENTREGADA", "PLANIFICADO,FALLIDA", "FINALIZADO,ENTREGADA", "FINALIZADO,FALLIDA"})
+    void paradaSoloSeResuelveSiEntregaEstaEnCurso(String estadoEntrega, String intento) {
+        Parada parada = prepararParada("PENDIENTE", estadoEntrega);
+        assertThatThrownBy(() -> {
+            if ("FALLIDA".equals(intento)) {
+                service.registrarFallo(10, "motivo");
+            } else {
+                service.registrarEntrega(10);
+            }
+        }).isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(parada.getEstado().getNombre()).isEqualTo("PENDIENTE");
+        assertThat(parada.getFechaResolucion()).isNull();
+        verifyNoInteractions(notificadorPedidos);
         verify(paradas, never()).save(any());
     }
 
@@ -126,13 +146,6 @@ class ParadaEstadoServiceTest {
                 .extracting(e -> ((BusinessException) e).getStatus()).isEqualTo(HttpStatus.CONFLICT);
 
         verifyNoInteractions(notificadorPedidos);
-        verify(paradas, never()).save(any());
-    }
-
-    @Test void paradaSoloSeResuelveSiEntregaEstaEnCurso() {
-        prepararParada("PENDIENTE", "PLANIFICADO");
-        assertThatThrownBy(() -> service.registrarEntrega(10)).isInstanceOf(BusinessException.class)
-                .extracting(e -> ((BusinessException) e).getStatus()).isEqualTo(HttpStatus.CONFLICT);
         verify(paradas, never()).save(any());
     }
 

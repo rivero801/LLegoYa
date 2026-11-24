@@ -333,10 +333,24 @@ class PlanificacionHttpTest {
         var finalizada = JSON.readTree(respuesta.body());
         assertThat(finalizada.path("estado").asText()).isEqualTo("FINALIZADO");
         assertThat(finalizada.path("fechaFin").isTextual()).isTrue();
-        assertThat(db.queryForObject("""
-                SELECT estado.nombre FROM historico_estado_entregas h JOIN estado USING (id_estado)
-                WHERE h.id_entrega = ? AND h.fecha_fin IS NULL
-                """, String.class, idEntrega)).isEqualTo("FINALIZADO");
+        record Intervalo(String estado, LocalDateTime inicio, LocalDateTime fin) {}
+        var historial = db.query("""
+                SELECT estado.nombre, h.fecha_inicio, h.fecha_fin
+                FROM historico_estado_entregas h JOIN estado USING (id_estado)
+                WHERE h.id_entrega = ?
+                ORDER BY h.fecha_inicio, h.id_historico_estado
+                """, (fila, indice) -> new Intervalo(fila.getString("nombre"),
+                fila.getObject("fecha_inicio", LocalDateTime.class),
+                fila.getObject("fecha_fin", LocalDateTime.class)), idEntrega);
+        assertThat(historial).extracting(Intervalo::estado)
+                .containsExactly("PLANIFICADO", "EN_CURSO", "FINALIZADO");
+        assertThat(historial).allSatisfy(intervalo -> assertThat(intervalo.inicio()).isNotNull());
+        assertThat(historial.get(0).fin()).isEqualTo(historial.get(1).inicio());
+        assertThat(historial.get(1).fin()).isEqualTo(historial.get(2).inicio());
+        assertThat(historial.get(0).inicio()).isBeforeOrEqualTo(historial.get(0).fin());
+        assertThat(historial.get(1).inicio()).isBeforeOrEqualTo(historial.get(1).fin());
+        assertThat(historial).filteredOn(intervalo -> intervalo.fin() == null)
+                .containsExactly(historial.get(2));
         assertThat(db.queryForObject("""
                 SELECT estado.nombre FROM vehiculo JOIN estado USING (id_estado) WHERE cod_matricula = ?
                 """, String.class, MATRICULA)).isEqualTo("EN_MANTENIMIENTO");
