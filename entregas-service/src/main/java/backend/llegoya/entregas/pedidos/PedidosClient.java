@@ -27,6 +27,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.ResourceAccessException;
@@ -68,6 +69,63 @@ public class PedidosClient implements ConsultorPedidos, NotificadorInicioRutaPed
     public PedidosClient(RestClient restClient, CircuitBreaker circuitBreaker) {
         this.restClient = restClient;
         this.circuitBreaker = circuitBreaker;
+    }
+
+    /**
+     * Envía exactamente el JSON que quedó registrado por Entregas. No reconstruye DTOs ni la clave
+     * idempotente, porque ambos forman parte de la identidad del comando recuperable.
+     */
+    public void enviarComando(int nroPedido, TipoComandoPedido tipo, String clave, String payload) {
+        try {
+            ejecutarProtegido(() -> {
+                restClient.patch()
+                        .uri("/pedidos/{id}/" + tipo.endpoint(), nroPedido)
+                        .header("X-Idempotency-Key", clave)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(payload)
+                        .retrieve()
+                        .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
+                            int estado = response.getStatusCode().value();
+                            throw respuestaFallida(estado, nroPedido, tipo);
+                        })
+                        .toBodilessEntity();
+                return null;
+            });
+        } catch (ResourceAccessException exception) {
+            throw new RespuestaComandoException(true, null,
+                    new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE, exception));
+        }
+    }
+
+    private RespuestaComandoException respuestaFallida(int estado, int nroPedido, TipoComandoPedido tipo) {
+        boolean transitoria = estado == 502 || estado == 503 || estado == 504;
+        BusinessException error = switch (estado) {
+            case 404 -> new ResourceNotFoundException(ErrorCodes.RECURSO_NO_ENCONTRADO,
+                    "El pedido " + nroPedido + " no existe en pedidos-service.");
+            case 409 -> new BusinessException(HttpStatus.CONFLICT, ErrorCodes.TRANSICION_ESTADO_INVALIDA,
+                    "El pedido " + nroPedido + " no admite " + tipo.endpoint() + ".");
+            case 400, 401, 403, 422, 500 -> new BusinessException(HttpStatus.valueOf(estado),
+                    ErrorCodes.TRANSICION_ESTADO_INVALIDA, "Pedidos rechazó el comando " + tipo.endpoint() + ".");
+            default -> new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE);
+        };
+        return new RespuestaComandoException(transitoria, estado, error);
+    }
+
+    public static class RespuestaComandoException extends RuntimeException {
+        private final boolean transitoria;
+        private final Integer estadoRemoto;
+        private final BusinessException errorPublico;
+
+        public RespuestaComandoException(boolean transitoria, Integer estadoRemoto, BusinessException errorPublico) {
+            super(errorPublico);
+            this.transitoria = transitoria;
+            this.estadoRemoto = estadoRemoto;
+            this.errorPublico = errorPublico;
+        }
+
+        public boolean transitoria() { return transitoria; }
+        public Integer estadoRemoto() { return estadoRemoto; }
+        public BusinessException errorPublico() { return errorPublico; }
     }
 
     @Override
