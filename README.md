@@ -132,6 +132,8 @@ El realm de desarrollo y las pruebas de los flujos OIDC se ejecutan de forma ind
 
 Para iniciar Pedidos o Entregas con persistencia, levantá PostgreSQL y configurá las credenciales del servicio según la [guía de PostgreSQL](infra/postgres/README.md). Las pruebas de contexto del reactor pueden ejecutarse sin PostgreSQL.
 
+La prueba de integración `PlanificacionHttpTest` de Entregas requiere PostgreSQL disponible en `127.0.0.1:5432` y las credenciales de desarrollo de `entregas_app` y `entregas_migrator`. Ejecutala desde la raíz con `./mvnw -pl entregas-service -am test` (`-am` también compila `llegoya-commons`). La prueba reemplaza `PEDIDOS_BASE_URL` por un servidor HTTP simulado y configura el secreto técnico, pero conserva el `PedidosClient` HTTP real; así prueba el contrato remoto sin registrar un bean alternativo que pueda cambiar la integración en producción.
+
 ## Levantar toda la plataforma (Docker Compose)
 
 ### Prerrequisitos y alcance
