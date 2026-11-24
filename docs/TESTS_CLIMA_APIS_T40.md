@@ -69,7 +69,7 @@ Durante la planificación en `PlanificacionService`:
 | `OpenMeteoTransportTest` | Integración transporte | `HttpServer` local (loopback) | Timeouts de cabecera y cuerpo, rechazo de redirección, duplicados JSON y sanitización (16 tests). |
 | `ClimaServiceTest` | Integración servicio | Mockito (`ConsultorClima`) | Comportamiento del servicio de clima ante pronósticos aptos, adversos y fallas técnicas (5 tests). |
 | `PlanificacionClimaExtremoApisCaidasTest` | Integración flujo | Mockito aislado | Orquestación completa de `PlanificacionService`: 13 escenarios cubriendo los 9 casos del enunciado, short-circuiting y ausencia de persistencia (13 tests). |
-| `PlanificacionValidacionServiceTest` | Integración validación | Mockito / Repositorios | Validaciones de elegibilidad y capacidades (28 tests). |
+| `PlanificacionValidacionServiceTest` | Integración validación | Mockito / Repositorios | Validaciones de elegibilidad y capacidades (26 tests). |
 | `PlanificacionHttpTest` | Integración HTTP E2E | Servidor HTTP embebido + Spring Boot | Verificación HTTP completa contra endpoints y contratos reales (ampliada con escenarios climáticos y caídas). |
 
 ---

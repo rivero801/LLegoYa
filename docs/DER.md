@@ -1,174 +1,199 @@
 # DER de LlegoYa
 
-Este diagrama conserva el historial de visitas en la relación entre `PEDIDO` y `PARADA` e incluye las reservas activas que gestiona Entregas.
+Este DER refleja las entidades JPA y las migraciones Flyway actuales. El POM y Docker Compose levantan una instancia PostgreSQL con una base, **llegoya_db**, y dos esquemas aislados: **pedidos** y **entregas**. Cada microservicio usa su propio rol y esquema. No hay dos bases PostgreSQL ni dos contenedores de base de datos en la configuración actual.
 
-```mermaid
+Los nombres son los físicos en minúscula que crean las migraciones. Los prefijos del diagrama distinguen las tablas homónimas **direccion** y **estado**.
+
+## Diagrama
+
+~~~mermaid
 erDiagram
-    ESTADO ||--o{ VEHICULO : estado_actual
-    ESTADO ||--o{ PARADA : estado_actual
-    ESTADO ||--o{ HISTORICO_ESTADO_PEDIDO : registra
-    ESTADO ||--o{ HISTORICO_ESTADO_ENTREGAS : registra
+    PEDIDOS_DIRECCION ||--o{ PEDIDOS_PEDIDO : destino
+    PEDIDOS_PEDIDO ||--o{ PEDIDOS_HISTORICO_ESTADO_PEDIDO : historial
+    PEDIDOS_ESTADO ||--o{ PEDIDOS_HISTORICO_ESTADO_PEDIDO : clasifica
+    PEDIDOS_PEDIDO ||--o{ PEDIDOS_COMANDO_APLICADO : comandos
 
-    PEDIDO ||--o{ HISTORICO_ESTADO_PEDIDO : tiene
-    ENTREGA ||--o{ HISTORICO_ESTADO_ENTREGAS : tiene
+    ENTREGAS_DIRECCION ||--o{ ENTREGAS_DEPOSITO : ubicacion
+    ENTREGAS_DEPOSITO ||--o{ ENTREGAS_VEHICULO : asignacion
+    ENTREGAS_ESTADO ||--o{ ENTREGAS_VEHICULO : estado_actual
+    ENTREGAS_VEHICULO ||--o{ ENTREGAS_ENTREGA : realiza
+    ENTREGAS_ENTREGA ||--o{ ENTREGAS_PARADA : contiene
+    ENTREGAS_ESTADO ||--o{ ENTREGAS_PARADA : estado_actual
+    ENTREGAS_ENTREGA ||--o{ ENTREGAS_HISTORICO_ESTADO_ENTREGAS : historial
+    ENTREGAS_ESTADO ||--o{ ENTREGAS_HISTORICO_ESTADO_ENTREGAS : clasifica
 
-    DEPOSITO ||--o{ PEDIDO : origina
-    DEPOSITO ||--o{ VEHICULO : tiene
-    DIRECCION ||--o{ DEPOSITO : ubica
-    DIRECCION ||--o{ PEDIDO : destino
-    DIRECCION ||--o{ PARADA : destino
+    ENTREGAS_ENTREGA ||--o{ ENTREGAS_RESERVA_PEDIDO_ACTIVA : reserva
+    ENTREGAS_ENTREGA ||--o| ENTREGAS_RESERVA_VEHICULO_ACTIVA : reserva
+    ENTREGAS_VEHICULO ||--o| ENTREGAS_RESERVA_VEHICULO_ACTIVA : tiene
+    PEDIDOS_PEDIDO ||..o| ENTREGAS_RESERVA_PEDIDO_ACTIVA : tiene
 
-    VEHICULO ||--o{ ENTREGA : realiza
-    ENTREGA ||--o{ PARADA : contiene
-    PEDIDO ||--o{ PARADA : se_entrega_en
-    ENTREGA ||--o{ RESERVA_PEDIDO_ACTIVA : reserva
-    ENTREGA ||--o| RESERVA_VEHICULO_ACTIVA : reserva
-    VEHICULO ||--o| RESERVA_VEHICULO_ACTIVA : tiene
-    PEDIDO ||..o| RESERVA_PEDIDO_ACTIVA : tiene
-
-    ESTADO {
-        Integer id_Estado PK
-        String nombre
-        String ambito
+    ENTREGAS_RESERVA_PEDIDO_ACTIVA {
+        INTEGER nro_pedido PK
+        INTEGER id_entrega FK
     }
-
-    DIRECCION {
-        Integer id_Direccion PK
-        String calle
-        Integer altura
-        String piso
-        String departamento
-        String barrio
-        String ciudad
-        String provincia
-        String codigoPostal
-        Double longitud
-        Double latitud
+    ENTREGAS_RESERVA_VEHICULO_ACTIVA {
+        TEXT matricula_canonica PK
+        VARCHAR_20 cod_matricula FK
+        INTEGER id_entrega FK
     }
-
-    DEPOSITO {
-        Integer id_Deposito PK
-        Integer id_Direccion FK
-        String nombre
-        Boolean activo
+    PEDIDOS_ESTADO {
+        INTEGER id_estado PK
+        VARCHAR_50 nombre
+        VARCHAR_50 ambito
     }
-
-    VEHICULO {
-        String cod_Matricula PK
-        Integer id_Deposito FK
-        Integer id_Estado FK
-        Double capacidad_Peso
-        Double capacidad_Volumen
+    PEDIDOS_DIRECCION {
+        INTEGER id_direccion PK
+        VARCHAR_255 calle
+        INTEGER altura
+        VARCHAR_50 piso
+        VARCHAR_50 departamento
+        VARCHAR_100 barrio
+        VARCHAR_100 ciudad
+        VARCHAR_100 provincia
+        VARCHAR_20 codigo_postal
+        DOUBLE_PRECISION longitud
+        DOUBLE_PRECISION latitud
     }
-
-    PEDIDO {
-        Integer nro_Pedido PK
-        Integer id_Deposito FK
-        Integer id_Entrega_Actual
-        Integer id_Direccion FK
-        String destinatario
-        Double peso
-        Double volumen
-        Double valor_Declarado
-        Boolean es_Fragil
-        String token_Seguimiento UK
-        DateTime fecha_Creacion
-        Integer cant_Intentos_Fallidos
+    PEDIDOS_PEDIDO {
+        INTEGER nro_pedido PK
+        INTEGER id_deposito
+        INTEGER id_entrega_actual
+        INTEGER id_direccion FK
+        VARCHAR_255 destinatario
+        DOUBLE_PRECISION peso
+        DOUBLE_PRECISION volumen
+        DOUBLE_PRECISION valor_declarado
+        BOOLEAN es_fragil
+        VARCHAR_128 token_seguimiento UK
+        TIMESTAMPTZ fecha_creacion
+        INTEGER cant_intentos_fallidos
     }
-
-    ENTREGA {
-        Integer id_Entrega PK
-        String cod_Matricula FK
-        DateTime fecha_Inicio
-        DateTime fecha_Fin
-        Double distancia_Metros
-        Double duracion_Segundos
+    PEDIDOS_HISTORICO_ESTADO_PEDIDO {
+        INTEGER id_historico_estado PK
+        INTEGER nro_pedido FK
+        INTEGER id_estado FK
+        TIMESTAMPTZ fecha_inicio
+        TIMESTAMPTZ fecha_fin
     }
-
-    PARADA {
-        Integer cod_Parada PK
-        Integer id_Entrega FK
-        Integer nro_Pedido FK
-        Integer id_Direccion FK
-        Integer id_Estado FK
-        Integer orden
-        Double distancia_Tramo_Metros
-        Double duracion_Tramo_Segundos
-        String motivo_Fallo
-        String motivo_Intento_Fallo
-        Instant fecha_Intento_Fallo
-        DateTime fecha_Resolucion
+    PEDIDOS_COMANDO_APLICADO {
+        INTEGER id_comando PK
+        VARCHAR_32 tipo
+        INTEGER cod_parada
+        INTEGER nro_pedido FK
+        INTEGER id_entrega
+        VARCHAR_100 clave_idempotencia
+        TEXT motivo
+        TIMESTAMPTZ fecha_intento
+        TIMESTAMPTZ fecha_entrega
+        VARCHAR_50 estado_resultado
+        INTEGER cant_intentos_resultado
+        TIMESTAMPTZ fecha_aplicacion
     }
-
-    RESERVA_PEDIDO_ACTIVA {
-        Integer nro_Pedido PK
-        Integer id_Entrega FK
+    ENTREGAS_ESTADO {
+        INTEGER id_estado PK
+        VARCHAR_50 nombre
+        VARCHAR_50 ambito
     }
-
-    RESERVA_VEHICULO_ACTIVA {
-        String cod_Matricula PK, FK
-        Integer id_Entrega FK
+    ENTREGAS_DIRECCION {
+        INTEGER id_direccion PK
+        VARCHAR_255 calle
+        INTEGER altura
+        VARCHAR_50 piso
+        VARCHAR_50 departamento
+        VARCHAR_100 barrio
+        VARCHAR_100 ciudad
+        VARCHAR_100 provincia
+        VARCHAR_20 codigo_postal
+        DOUBLE_PRECISION longitud
+        DOUBLE_PRECISION latitud
     }
-
-    HISTORICO_ESTADO_PEDIDO {
-        Integer id_HistoricoEstado PK
-        Integer nro_Pedido FK
-        Integer id_Estado FK
-        DateTime fecha_Inicio
-        DateTime fecha_Fin
+    ENTREGAS_DEPOSITO {
+        INTEGER id_deposito PK
+        INTEGER id_direccion FK
+        VARCHAR_255 nombre
+        BOOLEAN activo
     }
-
-    HISTORICO_ESTADO_ENTREGAS {
-        Integer id_HistoricoEstado PK
-        Integer id_Entrega FK
-        Integer id_Estado FK
-        DateTime fecha_Inicio
-        DateTime fecha_Fin
+    ENTREGAS_VEHICULO {
+        VARCHAR_20 cod_matricula PK
+        INTEGER id_deposito FK
+        INTEGER id_estado FK
+        DOUBLE_PRECISION capacidad_peso
+        DOUBLE_PRECISION capacidad_volumen
     }
-```
+    ENTREGAS_ENTREGA {
+        INTEGER id_entrega PK
+        VARCHAR_20 cod_matricula FK
+        TIMESTAMP fecha_inicio
+        TIMESTAMP fecha_fin
+        DOUBLE_PRECISION distancia_metros
+        DOUBLE_PRECISION duracion_segundos
+    }
+    ENTREGAS_PARADA {
+        INTEGER cod_parada PK
+        INTEGER id_entrega FK
+        INTEGER nro_pedido
+        INTEGER id_direccion
+        INTEGER id_estado FK
+        INTEGER orden
+        DOUBLE_PRECISION distancia_tramo_metros
+        DOUBLE_PRECISION duracion_tramo_segundos
+        TIMESTAMP fecha_resolucion
+        TEXT motivo_fallo
+        VARCHAR_1000 motivo_intento_fallo
+        TIMESTAMPTZ fecha_intento_fallo
+    }
+    ENTREGAS_HISTORICO_ESTADO_ENTREGAS {
+        INTEGER id_historico_estado PK
+        INTEGER id_entrega FK
+        INTEGER id_estado FK
+        TIMESTAMP fecha_inicio
+        TIMESTAMP fecha_fin
+    }
+~~~
 
-## Relación Pedido–Parada
+## Propiedad y claves
 
-- Un pedido puede tener cero o muchas paradas históricas: cada nuevo intento en un recorrido crea una parada propia.
-- Cada parada corresponde a exactamente un pedido y pertenece a exactamente una entrega.
-- `PARADA.nro_Pedido` no es único. Si Pedido y Entregas usan bases separadas, esta columna es una referencia lógica, no una clave foránea física entre bases.
-- Cada `PEDIDO` referencia exactamente una dirección de destino mediante `PEDIDO.id_Direccion`; una dirección puede ser destino de varios pedidos.
-- `PARADA.id_Direccion` registra la dirección de destino usada por ese intento y corresponde a `PEDIDO.id_Direccion`. Si Pedido y Entregas usan bases separadas, es una referencia lógica a una dirección propiedad de `pedidos-service`, no una clave foránea física entre bases.
-- `reserva_pedido_activa` usa `nro_pedido` como clave primaria y referencia la entrega que lo tiene asignado. La relación con `PEDIDO` es lógica entre servicios. `vehiculo` tiene unicidad sobre `matricula_canonica(cod_matricula)`, por lo que `reserva_vehiculo_activa` usa una matrícula canónicamente única como clave primaria y referencia el vehículo y su entrega. Cada fila representa una reserva en una entrega `PLANIFICADO` o `EN_CURSO`. Al finalizar, se eliminan las reservas y el historial de asignaciones se conserva en las entregas y paradas.
-- `cant_Intentos_Fallidos` cuenta resultados fallidos confirmados, no el número total de paradas. Una misma operación repetida no debe incrementar el contador dos veces.
+| Esquema | Tablas | Relaciones físicas |
+|---|---|---|
+| **pedidos** | **estado**, **direccion**, **pedido**, **historico_estado_pedido**, **comando_aplicado** | **pedido.id_direccion** → **direccion.id_direccion**; **historico_estado_pedido.nro_pedido** → **pedido.nro_pedido**; **historico_estado_pedido.id_estado** → **estado.id_estado**; **comando_aplicado.nro_pedido** → **pedido.nro_pedido**. |
+| **entregas** | **estado**, **direccion**, **deposito**, **vehiculo**, **entrega**, **parada**, **historico_estado_entregas** | **deposito.id_direccion** → **direccion.id_direccion**; **vehiculo.id_deposito** → **deposito.id_deposito**; **vehiculo.id_estado** → **estado.id_estado**; **entrega.cod_matricula** → **vehiculo.cod_matricula**; **parada.id_entrega** → **entrega.id_entrega**; **parada.id_estado** → **estado.id_estado**; **historico_estado_entregas.id_entrega** → **entrega.id_entrega**; **historico_estado_entregas.id_estado** → **estado.id_estado**. |
 
-## Ejemplo de tres intentos conservados
+Las referencias que cruzan dominios son lógicas aunque ambos esquemas estén en **llegoya_db**:
 
-El pedido `101` se intenta entregar en tres recorridos. Cada fila de `PARADA` se conserva, aunque un intento haya fallado:
+- **pedidos.pedido.id_deposito** y **pedidos.pedido.id_entrega_actual** identifican recursos de Entregas. No tienen FK.
+- **entregas.parada.nro_pedido** y **entregas.parada.id_direccion** identifican el pedido y su dirección de destino en Pedidos. No tienen FK ni unicidad global. Cada reintento crea otra parada; la consulta y la validación se hacen por API.
+- **entregas.parada.id_direccion** no apunta a **entregas.direccion**: esta última almacena las direcciones de depósitos.
+- Cada servicio tiene su propio **estado**; **pedidos.estado** y **entregas.estado** no comparten tabla física.
 
-| Parada | Entrega | Resultado | Fallos acumulados | Estado del pedido |
-| --- | --- | --- | ---: | --- |
-| 501 | 70 | FALLIDA | 1 | PENDIENTE |
-| 612 | 83 | FALLIDA | 2 | PENDIENTE |
-| 744 | 96 | ENTREGADA | 2 | ENTREGADO |
+## Tipos y restricciones físicas
 
-Si la tercera parada también termina `FALLIDA`, el contador llega a 3 y el pedido pasa a `DEVUELTO`. En ambos casos quedan registradas las tres paradas; la parada anterior no se reutiliza ni se sobrescribe.
+**INTEGER** corresponde a **Integer**, **DOUBLE PRECISION** a **Double**, **BOOLEAN** a **Boolean**, y **TIMESTAMPTZ** a **Instant**. En Entregas, **fecha_inicio**, **fecha_fin** y **fecha_resolucion** son **TIMESTAMP** sin zona y se mapean a **LocalDateTime**. Las coordenadas están guardadas como longitud y latitud separadas, no como geometría.
 
+En **pedidos**:
 
----
+- **estado**: identidad **INTEGER** PK; **nombre** y **ambito** son **VARCHAR(50) NOT NULL**; único **(nombre, ambito)**.
+- **direccion**: identidad **INTEGER** PK; calle **VARCHAR(255)**, altura **INTEGER**, ciudad **VARCHAR(100)** y provincia **VARCHAR(100)** son obligatorios; los demás datos son opcionales con los largos del diagrama.
+- **pedido**: identidad **INTEGER** PK; depósito, dirección, destinatario, peso, volumen, valor declarado, fragilidad, token y fecha de creación obligatorios; el token es único; peso y volumen deben ser mayores a cero, valor declarado y contador de intentos no negativos. **id_entrega_actual** es nullable.
+- **historico_estado_pedido**: identidad **INTEGER** PK; pedido y estado son FK obligatorias; fecha de inicio obligatoria; fecha fin nullable y no anterior a fecha inicio. Un índice parcial permite como máximo un historial vigente por pedido (**fecha_fin IS NULL**).
+- **comando_aplicado**: identidad **INTEGER** PK; referencias lógicas a parada y entrega, salvo la FK propia a pedido. Parada y entrega deben ser positivas; **(cod_parada, tipo)** es único; índices únicos parciales evitan dos desenlaces para una parada y limitan inicios y entregas exitosas. **ck_comando_aplicado_payload** exige los campos propios de **INTENTO_FALLIDO**, **INICIO_RUTA** o **ENTREGA**.
 
-## Propiedad de Entidades, Direcciones y Referencias Interservicio (T03)
+En **entregas**:
 
-Si bien la persistencia reside en una única base de datos (`llegoya_db`), cada microservicio es dueño exclusivo de su dominio funcional y administra sus propias entidades a través de su API (coherente con C2 y los endpoints definidos en la Sección 7):
+- **direccion**: identidad **INTEGER** PK; calle, altura, ciudad y provincia son obligatorios; los restantes datos y coordenadas son opcionales.
+- **deposito**: identidad **INTEGER** PK; FK de dirección obligatoria; nombre obligatorio; activo obligatorio con default **TRUE**.
+- **vehiculo**: **cod_matricula VARCHAR(20)** PK; FK de depósito y estado obligatorias; capacidades de peso y volumen obligatorias.
+- **entrega**: identidad **INTEGER** PK; FK de matrícula obligatoria; fechas y métricas de ruta nullable.
+- **parada**: identidad **INTEGER** PK; FK de entrega y estado obligatorias; pedido y dirección son referencias lógicas; orden obligatorio; métricas, fechas y motivos nullable.
+- **historico_estado_entregas**: identidad **INTEGER** PK; FKs de entrega y estado y fecha de inicio obligatorias; fecha fin nullable.
 
-| Microservicio | Entidades que administra | Responsabilidad principal |
-| :--- | :--- | :--- |
-| **`pedidos-service`** | • `PEDIDO`<br>• `DIRECCION` *(direcciones de destino de pedidos)*<br>• `HISTORICO_ESTADO_PEDIDO` | Alta, modificación, cancelación, contador de intentos fallidos y token público de seguimiento del pedido. |
-| **`entregas-service`** | • `DEPOSITO`<br>• `DIRECCION` *(direcciones de depósitos)*<br>• `VEHICULO`<br>• `ENTREGA`<br>• `PARADA`<br>• `HISTORICO_ESTADO_ENTREGAS` | Gestión de depósitos y flota, geocodificación, cálculo de rutas, planificación y ejecución de paradas. |
+Las migraciones actuales no declaran **UNIQUE** para **(nombre, ambito)** en **entregas.estado** ni para un historial vigente de Entrega. V7 protege la reserva activa por número de pedido y por matrícula canónica. La reserva del vehículo conserva la matrícula original como clave foránea. En **entregas.estado**, la migración V2 tampoco declara **NOT NULL** para nombre y ámbito, aunque las columnas JPA se mapean como obligatorias. Se documenta el DDL efectivo; este documento no corrige migraciones.
 
-### Reglas de propiedad y referencias entre servicios
-1. **Propiedad de `DIRECCION`:** Aunque la tabla `DIRECCION` sea única en el modelo de datos, cada microservicio gestiona únicamente los registros de su dominio: `entregas-service` crea/actualiza la dirección asociada a un `DEPOSITO`, y `pedidos-service` crea/actualiza la dirección de destino asociada a un `PEDIDO` mediante `PEDIDO.id_Direccion`.
-2. **Referencia `PEDIDO.id_Deposito` → `DEPOSITO.id_Deposito`:** `entregas-service` es dueño de `DEPOSITO`. Al registrar o modificar un pedido, `pedidos-service` guarda `id_Deposito` y valida por API (`GET /depositos/{idDeposito}`) que exista y esté activo.
-3. **Referencia lógica `PEDIDO.id_Entrega_Actual` → `ENTREGA.id_Entrega`:** identifica la entrega asociada mientras el pedido está `EN_RUTA`. Se limpia cuando se confirma un intento fallido; `comando_aplicado` conserva idempotentemente los comandos de inicio de ruta, entrega exitosa e intento fallido, con sus referencias a pedido, entrega y parada y la fecha de entrega cuando corresponde. No se crea una FK física entre microservicios.
-4. **Referencia `PEDIDO.id_Direccion` → `DIRECCION.id_Direccion`:** Es una relación interna de `pedidos-service`; el pedido conserva la dirección de destino que devuelve en `PedidoResumenDTO`.
-5. **Referencias `PARADA.nro_Pedido` → `PEDIDO.nro_Pedido` y `PARADA.id_Direccion` → `PEDIDO.id_Direccion`:** `pedidos-service` es dueño de `PEDIDO` y de su dirección destino. Al planificar una entrega (`POST /entregas`), `entregas-service` consulta los pedidos a `pedidos-service` para verificar estado (`PENDIENTE`), depósito común, peso y volumen, y crea cada `PARADA` con las referencias al pedido y a la dirección destino informadas por `PedidoResumenDTO`.
+## Estados e historial
 
-### DTOs de intercambio entre microservicios (`llegoya-commons`)
-- **`DireccionDTO`**: `idDireccion`, `calle`, `altura`, `piso`, `departamento`, `barrio`, `ciudad`, `provincia`, `codigoPostal`, `latitud` (`Double`), `longitud` (`Double`).
-- **`DepositoDTO`** *(Entregas → Pedidos)*: `idDeposito`, `nombre`, `activo`, `direccion` (`DireccionDTO`).
-- **`PedidoResumenDTO`** *(Pedidos → Entregas)*: `nroPedido`, `idDeposito`, `estado`, `peso`, `volumen`, `esFragil`, `direccionDestino` (`DireccionDTO`).
+Pedidos persiste el estado vigente como el registro de **historico_estado_pedido** cuya **fecha_fin** es **NULL**. Entrega hace lo mismo en **historico_estado_entregas**. Parada y Vehículo apuntan directamente al estado vigente mediante **id_estado**. El catálogo se carga en las migraciones V2 de cada esquema.
+
+**EstadoPedido** no es un enum compartido de **llegoya-commons**: Pedidos usa el catálogo persistido con ámbito **PEDIDO**. Los enums **EstadoEntrega**, **EstadoParada** y **EstadoVehiculo** están en **entregas-service**.
+
+## Rastro de esquema
+
+Este documento se contrasta con las clases **@Entity** de **pedidos-service** y **entregas-service** y con las migraciones Flyway de ambos módulos, incluida V7 de Entregas. Las ampliaciones posteriores del esquema son **id_entrega_actual**, el ledger **comando_aplicado**, métricas de ruta, fecha de resolución, motivo de fallo e intención persistida de fallo.
