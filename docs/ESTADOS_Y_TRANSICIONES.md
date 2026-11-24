@@ -1,155 +1,159 @@
-# Máquinas de Estados y Transiciones — LlegoYa
+# Estados y transiciones — LlegoYa
 
-Este documento unifica las máquinas de estados, transiciones válidas, validaciones de negocio e historial de cambios de las entidades principales del sistema (**Pedido**, **Entrega**, **Parada** y **Vehículo**), alineando el modelo con el DER del repositorio (`docs/DER.md`) y la arquitectura de microservicios del Grupo 75 (`pedidos-service` en `:8081`, `entregas-service` en `:8082`, `api-gateway` en `:8080`).
+Las máquinas reflejan los estados persistidos y las transiciones ejecutadas por los controladores y servicios actuales. Los estados pertenecen a catálogos **estado** separados por esquema. Pedido y Entrega leen el estado vigente de su tabla histórica; Parada y Vehículo guardan **id_estado** directamente.
 
----
+## Pedido · pedidos-service :8081
 
-## 1. Decisiones transversales de diseño
+El catálogo de ámbito **PEDIDO** contiene **PENDIENTE**, **EN_RUTA**, **ENTREGADO**, **DEVUELTO** y **CANCELADO**. No hay un enum EstadoPedido en **llegoya-commons**.
 
-- **Implementación en capa de servicio:** Las transiciones se validan mediante estructuras condicionales explícitas (`if/else` o `switch`) en la capa `@Service` del microservicio propietario de cada entidad, verificando el estado actual antes de persistir el cambio (sin patrón *State*).
-- **Catálogo de estados (`ESTADO` con `ambito`):** Conforme a `docs/DER.md`, cada estado pertenece a un ámbito (`PEDIDO`, `ENTREGA`, `PARADA`, `VEHICULO`).
-- **Trazabilidad y determinación del estado vigente (`docs/DER.md`):**
-  - `VEHICULO` y `PARADA` mantienen una referencia directa `id_Estado` a su estado actual.
-  - `PEDIDO` y `ENTREGA` registran cada transición válida en `HISTORICO_ESTADO_PEDIDO` y `HISTORICO_ESTADO_ENTREGAS`, cerrando el intervalo anterior (`fecha_Fin`) y abriendo uno nuevo (`fecha_Inicio`). El estado vigente de un pedido o entrega corresponde al registro activo de su tabla histórica (`fecha_Fin IS NULL`), pudiendo exponerse como atributo calculado/desnormalizado en la entidad JPA para optimizar consultas.
-- **Unificación de nombres:** Se normaliza el estado final exitoso de parada a **`ENTREGADA`** y el de pedido a **`ENTREGADO`**.
-
----
-
-## 2. Entidad: PEDIDO (Propietario: `pedidos-service` — Puerto `8081`)
-
-### 2.1. Estados válidos (`ambito = PEDIDO`)
-
-| Estado | Tipo | Descripción |
-| :--- | :--- | :--- |
-| **`PENDIENTE`** | Inicial / Reprogramable | Pedido registrado con `cant_Intentos_Fallidos = 0` (o devuelto a cola tras intento fallido `< 3`), disponible para planificación. |
-| **`EN_RUTA`** | Intermedio | Pedido incluido en una entrega cuyo recorrido ya fue iniciado por el repartidor. |
-| **`ENTREGADO`** | Final | Paquete recibido por el destinatario; su parada asociada se resolvió como `ENTREGADA`. |
-| **`DEVUELTO`** | Final | Pedido que alcanzó `cant_Intentos_Fallidos == 3` y retorna a logística para devolución. |
-| **`CANCELADO`** | Final | Pedido anulado administrativamente por el operador antes de salir a ruta. |
-
-### 2.2. Diagrama de estados (Mermaid)
-
-```mermaid
+~~~mermaid
 stateDiagram-v2
-    [*] --> PENDIENTE : registrarPedido()
-    PENDIENTE --> EN_RUTA : iniciarRuta() [desde Entregas]
-    PENDIENTE --> CANCELADO : cancelarPedido()
-
-    EN_RUTA --> ENTREGADO : registrarEntregaExitosa() [RN03]
-    EN_RUTA --> PENDIENTE : registrarIntentoFallido() [intentos < 3 / RN01]
-    EN_RUTA --> DEVUELTO : registrarIntentoFallido() [intentos == 3 / RN01]
-
+    [*] --> PENDIENTE : POST /pedidos
+    PENDIENTE --> EN_RUTA : PATCH interno /inicio-ruta
+    PENDIENTE --> CANCELADO : PATCH /cancelacion
+    EN_RUTA --> ENTREGADO : PATCH interno /entrega
+    EN_RUTA --> PENDIENTE : PATCH interno /intento-fallido, intento 1 o 2
+    EN_RUTA --> DEVUELTO : PATCH interno /intento-fallido, intento 3
     ENTREGADO --> [*]
     DEVUELTO --> [*]
     CANCELADO --> [*]
-```
+~~~
 
-### 2.3. Tabla de transiciones y reglas de negocio
+| Origen | Destino | Ruta y condición efectiva |
+|---|---|---|
+| Nuevo | **PENDIENTE** | **POST /pedidos**, Operador Logístico. Valida el depósito activo en Entregas, crea la dirección, el token aleatorio y el primer historial. |
+| **PENDIENTE** | **EN_RUTA** | **PATCH /pedidos/{id}/inicio-ruta**, solo identidad técnica **INTERNAL_SERVICE**. Requiere pedido, entrega y parada válidos. La misma orden para la misma entrega/parada es idempotente. |
+| **EN_RUTA** | **ENTREGADO** | **PATCH /pedidos/{id}/entrega**, solo **INTERNAL_SERVICE**. Requiere la entrega asociada, la parada y la orden de inicio ya registrada. Guarda **fechaEntrega** en el historial. |
+| **EN_RUTA** | **PENDIENTE** | **PATCH /pedidos/{id}/intento-fallido**, solo **INTERNAL_SERVICE**. Incrementa el contador, cierra y abre historial, limpia **id_entrega_actual**. Ocurre en los fallos 1 y 2. |
+| **EN_RUTA** | **DEVUELTO** | El mismo PATCH al tercer fallo. El contador queda en 3 y el pedido es terminal. |
+| **PENDIENTE** | **CANCELADO** | **PATCH /pedidos/{id}/cancelacion**, Operador Logístico. No requiere cuerpo. |
+| Sin cambio | Sin cambio | **PUT /pedidos/{id}** solo edita un pedido **PENDIENTE**; no agrega historial. |
 
-| Estado origen | Estado destino | Disparador / Endpoint | Reglas de negocio y efectos | Rechazos (HTTP 400 / 409) e Idempotencia |
-| :--- | :--- | :--- | :--- | :--- |
-| *(Inicio)* | `PENDIENTE` | `POST /pedidos` (`OPERADOR_LOGISTICO`) | Crea el pedido con `cant_Intentos_Fallidos = 0` y `token_Seguimiento` único. Abre registro en `HISTORICO_ESTADO_PEDIDO` (`fecha_Fin = null`). | Datos inválidos (`400`) o `id_Deposito` inexistente/inactivo (`404`/`422`). |
-| `PENDIENTE` | `EN_RUTA` | `PATCH /pedidos/{id}/inicio-ruta` (Interno: `entregas-service`) | Se ejecuta al iniciar la entrega que contiene al pedido. Cierra intervalo previo y abre registro `EN_RUTA` en `HISTORICO_ESTADO_PEDIDO`. | **Idempotencia:** si ya está `EN_RUTA` en la misma `idEntrega`, devuelve `200 OK` sin duplicar historial.<br>**Rechazo:** pedido en otro estado (`ENTREGADO`, `DEVUELTO`, `CANCELADO`) o asignado a otra entrega (`409 Conflict`). |
-| `EN_RUTA` | `ENTREGADO` | `PATCH /pedidos/{id}/entrega` (Interno: `entregas-service`) | **RN03:** Confirma entrega exitosa. Cierra historial activo y registra `ENTREGADO`. | **Idempotencia:** si ya está `ENTREGADO`, devuelve `200 OK` sin error.<br>**Rechazo:** pedido en otro estado (`409 Conflict`). |
-| `EN_RUTA` | `PENDIENTE` | `PATCH /pedidos/{id}/intento-fallido` (Interno: `entregas-service`) | **RN01:** Incrementa de forma idempotente `cant_Intentos_Fallidos` (`+1`), limpia `id_Entrega_Actual` y retorna a `PENDIENTE` para futura replanificación. | **Idempotencia:** si `codParada` ya fue procesada, devuelve `200 OK` con el estado actual sin volver a incrementar `cant_Intentos_Fallidos`.<br>**Rechazo:** pedido no está en `EN_RUTA` para una `codParada` nueva (`409 Conflict`). |
-| `EN_RUTA` | `DEVUELTO` | `PATCH /pedidos/{id}/intento-fallido` (Interno: `entregas-service`) | **RN01:** Incrementa de forma idempotente `cant_Intentos_Fallidos` (`+1`), limpia `id_Entrega_Actual` y, al llegar a `3`, pasa a estado final `DEVUELTO`. | **Idempotencia:** si `codParada` ya fue procesada (ej. en el 3.º intento), devuelve `200 OK` con `estado = DEVUELTO` y `cantIntentosFallidos = 3`.<br>**Rechazo:** pedido ya está `DEVUELTO`, `CANCELADO` o `ENTREGADO` ante una `codParada` nueva (`409 Conflict`). |
-| `PENDIENTE` | `CANCELADO` | `PATCH /pedidos/{id}/cancelacion` (`OPERADOR_LOGISTICO`) | Cancela el pedido si está `PENDIENTE` y no asignado a una entrega activa. Registra en `HISTORICO_ESTADO_PEDIDO`. | Pedido en `EN_RUTA`, `ENTREGADO`, `DEVUELTO` o `CANCELADO` (`409 Conflict`). |
+El contador representa intentos fallidos confirmados. Una repetición idéntica de una parada ya procesada devuelve el estado y contador vigentes sin volver a incrementarlos. Una operación diferente con la misma parada o clave incompatible responde conflicto.
 
----
+La comprobación de modificación y cancelación de Pedidos solo verifica que el estado sea **PENDIENTE**; no consulta las reservas de Entregas. Por eso un pedido que ya está reservado por una entrega **PLANIFICADO** todavía puede ser modificado o cancelado. Este es el comportamiento implementado.
 
-## 3. Entidad: ENTREGA (Propietario: `entregas-service` — Puerto `8082`)
+**GET /seguimiento/{token}** es público y devuelve número, estado actual y fecha de creación. No agrega una transición.
 
-### 3.1. Estados válidos (`ambito = ENTREGA`)
+## Entrega · entregas-service :8082
 
-| Estado | Tipo | Descripción |
-| :--- | :--- | :--- |
-| **`PLANIFICADO`** | Inicial | Despacho creado con vehículo asignado, paradas ordenadas por OSRM y clima validado. El vehículo aún no partió del depósito. |
-| **`EN_CURSO`** | Intermedio | Recorrido iniciado por el repartidor (`fecha_Inicio` registrada); vehículo `EN_VIAJE` y pedidos `EN_RUTA`. |
-| **`FINALIZADO`** | Final | Todas las paradas tienen estado final (`ENTREGADA` o `FALLIDA`), `fecha_Fin` registrada y vehículo liberado. |
+El catálogo de ámbito **ENTREGA** contiene **PLANIFICADO**, **EN_CURSO** y **FINALIZADO**. El estado actual se obtiene de **historico_estado_entregas**.
 
-### 3.2. Diagrama de estados (Mermaid)
-
-```mermaid
+~~~mermaid
 stateDiagram-v2
-    [*] --> PLANIFICADO : planificarEntrega() [RN02, RN06, RN07]
-    PLANIFICADO --> EN_CURSO : iniciarEntrega()
-    EN_CURSO --> FINALIZADO : cerrarEntrega() [RN05]
+    [*] --> PLANIFICADO : POST /entregas
+    PLANIFICADO --> EN_CURSO : PATCH /entregas/{id}/inicio
+    EN_CURSO --> FINALIZADO : PATCH /entregas/{id}/cierre
     FINALIZADO --> [*]
-```
+~~~
 
-### 3.3. Tabla de transiciones y reglas de negocio
+| Origen | Destino | Ruta y condición efectiva |
+|---|---|---|
+| Nueva | **PLANIFICADO** | **POST /entregas**, Operador Logístico. Requiere depósito activo, vehículo disponible del mismo depósito, pedidos **PENDIENTE** del depósito, sin parada en entrega activa y capacidades suficientes. Calcula ruta y verifica clima antes de persistir entrega y paradas. |
+| **PLANIFICADO** | **EN_CURSO** | **PATCH /entregas/{id}/inicio**, Repartidor. Notifica el inicio de cada pedido a Pedidos; solo después de todas las respuestas exitosas cambia historial, fecha de inicio y vehículo. |
+| **EN_CURSO** | **FINALIZADO** | **PATCH /entregas/{id}/cierre**, Operador Logístico o Repartidor. Requiere vehículo **EN_VIAJE**, al menos una parada y todas las paradas en estado final. **requiereMantenimiento=true** libera el vehículo como **EN_MANTENIMIENTO**; false o cuerpo omitido lo deja **DISPONIBLE**. |
 
-| Estado origen | Estado destino | Disparador / Endpoint | Reglas de negocio y efectos | Rechazos (HTTP 400 / 409 / 422) |
-| :--- | :--- | :--- | :--- | :--- |
-| *(Inicio)* | `PLANIFICADO` | `POST /entregas` (`OPERADOR_LOGISTICO`) | **RN02, RN06, RN07:** Valida vehículo `DISPONIBLE`, pedidos `PENDIENTE` del mismo depósito y sin otra entrega activa, peso/volumen `<=` capacidad del vehículo, geocodificación (Nominatim), ruta (OSRM) y clima apto (Open-Meteo). Crea paradas en `PENDIENTE` (`id_Direccion` de destino) y abre `HISTORICO_ESTADO_ENTREGAS` (`fecha_Fin = null`). | Capacidad excedida, depósitos distintos, vehículo no disponible, clima adverso o error de geocodificación. |
-| `PLANIFICADO` | `EN_CURSO` | `PATCH /entregas/{id}/inicio` (`REPARTIDOR`) | Pasa entrega a `EN_CURSO` (`fecha_Inicio`), vehículo a `EN_VIAJE` y notifica a `pedidos-service` (`PATCH /pedidos/{id}/inicio-ruta`) para pasar cada pedido a `EN_RUTA`. | Entrega no está en `PLANIFICADO` (`409`) o falla llamada a `pedidos-service` (`503`). |
-| `EN_CURSO` | `FINALIZADO` | `PATCH /entregas/{id}/cierre` (`OPERADOR_LOGISTICO` / `REPARTIDOR`) | **RN05:** Verifica que **0 paradas** estén `PENDIENTE`. Registra `fecha_Fin`, pasa entrega a `FINALIZADO` y libera vehículo a `DISPONIBLE` (o `EN_MANTENIMIENTO` si se reporta avería). | Existen paradas `PENDIENTE` o la entrega no está `EN_CURSO` (`409`). |
+No existe endpoint para cancelar una entrega. Una entrega planificada conserva su vehículo y sus pedidos reservados hasta resolverse por el flujo disponible.
 
----
+## Parada · entregas-service :8082
 
-## 4. Entidad: PARADA (Propietario: `entregas-service` — Puerto `8082`)
+El catálogo **PARADA** contiene **PENDIENTE**, **ENTREGADA** y **FALLIDA**. Cada fila es un intento independiente; los reintentos de un mismo pedido generan nuevas filas.
 
-### 4.1. Estados válidos (`ambito = PARADA`)
-
-| Estado | Tipo | Descripción |
-| :--- | :--- | :--- |
-| **`PENDIENTE`** | Inicial | Parada creada al planificar la entrega, pendiente de resolución en campo. |
-| **`ENTREGADA`** | Final | Entrega concretada exitosamente en el domicilio de destino. |
-| **`FALLIDA`** | Final | Intento de entrega no concretado (requiere motivo obligatorio). |
-
-### 4.2. Diagrama de estados (Mermaid)
-
-```mermaid
+~~~mermaid
 stateDiagram-v2
-    [*] --> PENDIENTE : crearParadaAlPlanificar()
-    PENDIENTE --> ENTREGADA : registrarEntrega() [RN03]
-    PENDIENTE --> FALLIDA : registrarFallo() [RN01, RN04]
+    [*] --> PENDIENTE : crear al planificar
+    PENDIENTE --> ENTREGADA : PATCH /paradas/{id}/entrega
+    PENDIENTE --> FALLIDA : PATCH /paradas/{id}/fallo
     ENTREGADA --> [*]
     FALLIDA --> [*]
-```
+~~~
 
-### 4.3. Tabla de transiciones y reglas de negocio
+| Origen | Destino | Ruta y condición efectiva |
+|---|---|---|
+| Nueva | **PENDIENTE** | Se crea con **POST /entregas**, una por pedido, con orden OSRM y referencias lógicas al pedido y a su dirección destino. |
+| **PENDIENTE** | **ENTREGADA** | **PATCH /paradas/{id}/entrega**, Repartidor u Operador Logístico. Solo si la entrega está **EN_CURSO**; primero confirma en Pedidos y luego cambia la parada. |
+| **PENDIENTE** | **FALLIDA** | **PATCH /paradas/{id}/fallo**, Repartidor u Operador Logístico. Solo si la entrega está **EN_CURSO**; motivo obligatorio, normalizado con trim, entre 1 y 1000 caracteres. Persiste motivo y fecha de intención antes de invocar Pedidos. La parada cambia después del **2xx** remoto. |
 
-| Estado origen | Estado destino | Disparador / Endpoint | Reglas de negocio y efectos | Rechazos (HTTP 400 / 409) |
-| :--- | :--- | :--- | :--- | :--- |
-| *(Inicio)* | `PENDIENTE` | Interno en `POST /entregas` | Crea una fila en `PARADA` por cada pedido con `nro_Pedido`, `id_Direccion` de destino y su `orden` de visita calculado por OSRM. | — |
-| `PENDIENTE` | `ENTREGADA` | `PATCH /paradas/{id}/entrega` (`REPARTIDOR`) | **RN03:** Valida entrega padre `EN_CURSO` y parada `PENDIENTE`. Invoca `PATCH /pedidos/{id}/entrega` en `pedidos-service` y actualiza parada a `ENTREGADA`. | Parada ya resuelta (`409`) o entrega no está `EN_CURSO` (`409`). |
-| `PENDIENTE` | `FALLIDA` | `PATCH /paradas/{id}/fallo` (`OPERADOR_LOGISTICO` / `REPARTIDOR`) | **RN01, RN04:** Exige motivo normalizado de 1 a 1000 caracteres. Persiste motivo y fecha de intento antes de llamar a Pedidos; reutiliza ambos en reintentos. Solo tras `2xx` cambia la parada a `FALLIDA` y registra fecha de resolución. Una repetición del mismo comando devuelve `200` sin repetir el efecto remoto. | Motivo inválido (`400`), payload distinto para la misma parada, desenlace incompatible o entrega fuera de `EN_CURSO` (`409`); Pedidos no disponible tras reintentos (`503`), conservando la parada `PENDIENTE` y la intención original. |
+Un fallo remoto deja la parada **PENDIENTE** con la intención original para reintentar el mismo comando. Una parada final no admite otro desenlace.
 
----
+En la entrega exitosa, la fecha se genera al procesar el endpoint y no se persiste antes de la llamada remota. Si Pedidos confirma y se pierde la respuesta antes del commit local, un nuevo request puede enviar otra fecha con la misma clave y recibir conflicto por payload distinto; no hay recuperación automática de ese caso.
 
-## 5. Entidad: VEHÍCULO (Propietario: `entregas-service` — Puerto `8082`)
+## Vehículo · entregas-service :8082
 
-### 5.1. Estados válidos (`ambito = VEHICULO`)
+El catálogo **VEHICULO** contiene **DISPONIBLE**, **EN_VIAJE**, **EN_MANTENIMIENTO** y **DE_BAJA**.
 
-| Estado | Tipo | Descripción |
-| :--- | :--- | :--- |
-| **`DISPONIBLE`** | Operativo | Vehículo activo en depósito y apto para ser asignado a una entrega. |
-| **`EN_VIAJE`** | Operativo | Vehículo ejecutando una entrega en estado `EN_CURSO`. |
-| **`EN_MANTENIMIENTO`** | No operativo | Vehículo fuera de servicio por mantenimiento o falla mecánica. |
-| **`DE_BAJA`** | Final | Vehículo retirado definitivamente de la flota. |
-
-### 5.2. Diagrama de estados (Mermaid)
-
-```mermaid
+~~~mermaid
 stateDiagram-v2
-    [*] --> DISPONIBLE : registrarVehiculo()
-    DISPONIBLE --> EN_VIAJE : iniciarEntrega()
-    EN_VIAJE --> DISPONIBLE : cerrarEntrega() [apto / RN05]
-    EN_VIAJE --> EN_MANTENIMIENTO : cerrarEntrega() [con avería / RN05]
-    DISPONIBLE --> EN_MANTENIMIENTO : cambiarDisponibilidad(MANTENIMIENTO)
-    EN_MANTENIMIENTO --> DISPONIBLE : cambiarDisponibilidad(DISPONIBLE)
-    DISPONIBLE --> DE_BAJA : darDeBajaVehiculo()
-    EN_MANTENIMIENTO --> DE_BAJA : darDeBajaVehiculo()
+    [*] --> DISPONIBLE : POST /vehiculos
+    DISPONIBLE --> EN_VIAJE : inicio de entrega
+    EN_VIAJE --> DISPONIBLE : cierre sin mantenimiento
+    EN_VIAJE --> EN_MANTENIMIENTO : cierre requiere mantenimiento
+    DISPONIBLE --> EN_MANTENIMIENTO : PATCH /disponibilidad
+    EN_MANTENIMIENTO --> DISPONIBLE : PATCH /disponibilidad
+    DISPONIBLE --> DE_BAJA : PATCH /baja
+    EN_MANTENIMIENTO --> DE_BAJA : PATCH /baja
     DE_BAJA --> [*]
-```
+~~~
 
-### 5.3. Tabla de transiciones y reglas de negocio
+El alta crea el vehículo como **DISPONIBLE**. La disponibilidad solo se cambia entre **DISPONIBLE** y **EN_MANTENIMIENTO**; no cambia mientras el vehículo está en viaje, comprometido con una entrega planificada o dado de baja. La baja definitiva se permite desde disponible o mantenimiento y no tiene retorno.
 
-| Estado origen | Estado destino | Disparador / Endpoint | Reglas de negocio y efectos | Rechazos (HTTP 409) |
-| :--- | :--- | :--- | :--- | :--- |
-| *(Inicio)* | `DISPONIBLE` | `POST /vehiculos` (`OPERADOR_LOGISTICO`) | Alta con `cod_Matricula` único, `id_Deposito`, `capacidad_Peso` y `capacidad_Volumen`. | Matrícula duplicada o depósito inválido. |
-| `DISPONIBLE` | `EN_VIAJE` | Interno en `PATCH /entregas/{id}/inicio` | El vehículo inicia el recorrido planificado. *(Mientras la entrega está `PLANIFICADO`, el vehículo no puede asignarse a otra entrega activa).* | Vehículo no está `DISPONIBLE` o tiene entrega activa. |
-| `EN_VIAJE` | `DISPONIBLE` / `EN_MANTENIMIENTO` | Interno en `PATCH /entregas/{id}/cierre` | **RN05:** Libera el vehículo a `DISPONIBLE`, o a `EN_MANTENIMIENTO` si se reporta falla mecánica al cierre. | Entrega aún tiene paradas `PENDIENTE`. |
-| `DISPONIBLE` ↔ `EN_MANTENIMIENTO` | Alterno | `PATCH /vehiculos/{matricula}/disponibilidad` (`OPERADOR_LOGISTICO`) | Cambia estado operativo entre libre y mantenimiento. | Vehículo `EN_VIAJE`, asignado a entrega `PLANIFICADO` o `DE_BAJA`. |
-| `DISPONIBLE` o `EN_MANTENIMIENTO` | `DE_BAJA` | `PATCH /vehiculos/{matricula}/baja` (`OPERADOR_LOGISTICO`) | Retiro definitivo de flota. | Vehículo `EN_VIAJE` o comprometido en entrega `PLANIFICADO`. |
+## Secuencia integral
+
+Las llamadas a las rutas internas de Pedidos salen directamente de Entregas; no atraviesan el Gateway. Las solicitudes de los actores pasan por el Gateway según sus rutas configuradas.
+
+~~~mermaid
+sequenceDiagram
+    actor O as Operador Logístico
+    actor R as Repartidor
+    actor C as Cliente/Destinatario
+    participant G as api-gateway
+    participant P as pedidos-service
+    participant E as entregas-service
+    participant N as Nominatim opcional
+    participant S as OSRM
+    participant M as Open-Meteo
+
+    O->>G: POST /pedidos
+    G->>P: HTTP + JWT
+    P->>E: GET /depositos/{idDeposito}, JWT técnico
+    E-->>P: Depósito activo
+    P-->>O: 201 + pedido PENDIENTE + token
+
+    O->>G: POST /entregas {idDeposito, codMatricula, pedidosIds}
+    G->>E: HTTP + JWT
+    E->>P: GET /pedidos?ids=..., JWT técnico
+    P-->>E: Pedidos, direcciones y coordenadas
+    opt Hay una dirección sin coordenadas y Nominatim está habilitado
+        E->>N: Geocodificar dirección
+        N-->>E: Latitud y longitud
+    end
+    E->>S: Calcular recorrido y orden de paradas
+    S-->>E: Ruta y métricas
+    E->>M: Consultar pronóstico de depósito y destinos
+    M-->>E: Condiciones horarias
+    E-->>O: 201 + entrega PLANIFICADO + paradas PENDIENTE
+
+    R->>G: PATCH /entregas/{id}/inicio
+    G->>E: HTTP + JWT
+    loop Cada parada
+        E->>P: PATCH /pedidos/{id}/inicio-ruta, JWT técnico + clave
+        P-->>E: Pedido EN_RUTA
+    end
+    E-->>R: 200 + entrega EN_CURSO + vehículo EN_VIAJE
+
+    R->>G: PATCH /paradas/{id}/entrega o /fallo
+    G->>E: HTTP + JWT
+    E->>P: PATCH interno de entrega o intento fallido
+    P-->>E: Pedido actualizado
+    E-->>R: 200 + parada ENTREGADA o FALLIDA
+
+    R->>G: PATCH /entregas/{id}/cierre
+    G->>E: HTTP + JWT
+    E-->>R: 200 + entrega FINALIZADO + vehículo liberado
+
+    C->>G: GET /seguimiento/{token}
+    G->>P: Ruta pública
+    P-->>C: Número, estado y fecha de creación
+~~~
+
+Para claves, cuerpos internos e idempotencia, ver [Contratos internos](CONTRATOS_INTERNOS.md) y [Idempotencia y recuperación](IDEMPOTENCIA_Y_RECUPERACION.md).
