@@ -212,7 +212,7 @@ class PedidosClientTest {
                         {"nroPedido":101,"estado":"PENDIENTE","cantIntentosFallidos":1}
                         """, MediaType.APPLICATION_JSON));
 
-        client.registrarIntentoFallido(101, 70, 501, "domicilio cerrado", fecha);
+        client.registrarIntentoFallido(101, 70, 501, "domicilio cerrado", fecha, "parada-501-fallo");
 
         server.verify();
     }
@@ -223,7 +223,7 @@ class PedidosClientTest {
                 .andRespond(withStatus(HttpStatus.CONFLICT));
 
         assertThatThrownBy(() -> client.registrarIntentoFallido(101, 70, 501,
-                "domicilio cerrado", Instant.now()))
+                "domicilio cerrado", Instant.now(), "parada-501-fallo"))
                 .isInstanceOf(BusinessException.class)
                 .extracting(error -> ((BusinessException) error).getStatus())
                 .isEqualTo(HttpStatus.CONFLICT);
@@ -241,7 +241,7 @@ class PedidosClientTest {
                 .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
 
         assertThatThrownBy(() -> client.registrarIntentoFallido(101, 70, 501,
-                "domicilio cerrado", Instant.parse("2026-11-23T13:45:00Z")))
+                "domicilio cerrado", Instant.parse("2026-11-23T13:45:00Z"), "parada-501-fallo"))
                 .isInstanceOf(ExternalServiceUnavailableException.class)
                 .extracting(error -> ((BusinessException) error).getStatus())
                 .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
@@ -254,7 +254,7 @@ class PedidosClientTest {
                 .andRespond(withServerError());
 
         assertThatThrownBy(() -> client.registrarIntentoFallido(101, 70, 501,
-                "domicilio cerrado", Instant.parse("2026-11-23T13:45:00Z")))
+                "domicilio cerrado", Instant.parse("2026-11-23T13:45:00Z"), "parada-501-fallo"))
                 .isInstanceOf(ExternalServiceUnavailableException.class);
 
         server.verify();
@@ -275,7 +275,7 @@ class PedidosClientTest {
 
         for (int llamada = 0; llamada < 3; llamada++) {
             assertThatThrownBy(() -> client.registrarIntentoFallido(101, 70, 501,
-                    "domicilio cerrado", Instant.parse("2026-11-23T13:45:00Z")))
+                    "domicilio cerrado", Instant.parse("2026-11-23T13:45:00Z"), "parada-501-fallo"))
                     .isInstanceOf(ExternalServiceUnavailableException.class);
         }
 

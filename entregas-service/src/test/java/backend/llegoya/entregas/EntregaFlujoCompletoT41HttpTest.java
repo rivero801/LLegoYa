@@ -120,6 +120,8 @@ class EntregaFlujoCompletoT41HttpTest {
         STUB.limpiarSincronizacion();
         if (deposito != 0) {
             String entregasVehiculo = "SELECT id_entrega FROM entrega WHERE cod_matricula = ?";
+            db.update("DELETE FROM reserva_pedido_activa WHERE id_entrega IN (" + entregasVehiculo + ")", MATRICULA);
+            db.update("DELETE FROM reserva_vehiculo_activa WHERE id_entrega IN (" + entregasVehiculo + ")", MATRICULA);
             db.update("DELETE FROM parada WHERE id_entrega IN (" + entregasVehiculo + ")", MATRICULA);
             db.update("DELETE FROM historico_estado_entregas WHERE id_entrega IN (" + entregasVehiculo + ")", MATRICULA);
             db.update("DELETE FROM entrega WHERE cod_matricula = ?", MATRICULA);
@@ -408,7 +410,7 @@ class EntregaFlujoCompletoT41HttpTest {
 
             var conflicto = respuestaPrimera.statusCode() == 409 ? respuestaPrimera : respuestaSegunda;
             assertThat(JSON.readTree(conflicto.body()).path("code").asText())
-                    .isEqualTo("TRANSICION_ESTADO_INVALIDA");
+                    .isEqualTo("VEHICULO_NO_DISPONIBLE");
             Long entregasActivas = db.queryForObject("""
                     SELECT COUNT(DISTINCT h.id_entrega)
                     FROM historico_estado_entregas h

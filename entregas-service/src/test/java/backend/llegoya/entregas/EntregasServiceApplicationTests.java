@@ -12,6 +12,7 @@ import backend.llegoya.commons.filter.CorrelationIdFilter;
 import backend.llegoya.entregas.repository.DepositoRepository;
 import backend.llegoya.entregas.repository.DireccionRepository;
 import backend.llegoya.entregas.repository.EntregaRepository;
+import backend.llegoya.entregas.repository.IntentoFallidoPendienteRepository;
 import backend.llegoya.entregas.repository.EstadoRepository;
 import backend.llegoya.entregas.repository.HistoricoEstadoEntregaRepository;
 import backend.llegoya.entregas.repository.ParadaRepository;
@@ -45,6 +46,9 @@ class EntregasServiceApplicationTests {
 
     @MockitoBean
     private HistoricoEstadoEntregaRepository historicoEstadoEntregaRepository;
+
+    @MockitoBean
+    private IntentoFallidoPendienteRepository intentoFallidoPendienteRepository;
 
     @MockitoBean
     private ParadaRepository paradaRepository;

@@ -37,13 +37,14 @@ class ParadaFalloTransaccionalServiceTest {
     @Mock HistoricoEstadoEntregaRepository historicos;
     @Mock EstadoRepository estados;
     @Mock ConsultaEntregaMapper mapper;
+    @Mock IntentoFallidoPendienteStore pendientes;
 
     private ParadaFalloTransaccionalService service;
     private Parada parada;
 
     @BeforeEach
     void setUp() {
-        service = new ParadaFalloTransaccionalService(paradas, historicos, estados, mapper);
+        service = new ParadaFalloTransaccionalService(paradas, historicos, estados, mapper, pendientes);
         Entrega entrega = new Entrega(null, null, null);
         entrega.setIdEntrega(4);
         parada = new Parada(entrega, 101, 20, new Estado("PENDIENTE", "PARADA"), 1);
@@ -66,6 +67,7 @@ class ParadaFalloTransaccionalServiceTest {
         assertThat(reintento.fechaIntento()).isEqualTo(primera.fechaIntento());
         assertThat(reintento.motivo()).isEqualTo(primera.motivo());
         verify(paradas).save(parada);
+        verify(pendientes, org.mockito.Mockito.times(2)).guardar(primera);
     }
 
     @Test

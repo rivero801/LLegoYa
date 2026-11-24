@@ -1,6 +1,6 @@
 # Contratos de Colaboración Interna y Manejo de Fallas (`entregas-service` ↔ `pedidos-service`)
 
-Este documento define la comunicación REST sincrónica entre **`entregas-service`** (`http://localhost:8082`) y **`pedidos-service`** (`http://localhost:8081`), los DTOs compartidos y los resultados de reintentos. La recuperación automática de comandos pendientes tras reinicio no está implementada; los límites de idempotencia se detallan en [Idempotencia y manejo de resultados inciertos](IDEMPOTENCIA_Y_RECUPERACION.md).
+Este documento define la comunicación REST entre **`entregas-service`** (`http://localhost:8082`) y **`pedidos-service`** (`http://localhost:8081`), los DTOs compartidos y los resultados de reintentos. T35 agrega recuperación durable del comando de intento fallido; los límites para los demás comandos se detallan en [Idempotencia y manejo de resultados inciertos](IDEMPOTENCIA_Y_RECUPERACION.md).
 
 ---
 

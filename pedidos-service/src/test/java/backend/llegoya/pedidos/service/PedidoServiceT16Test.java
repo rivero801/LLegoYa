@@ -25,7 +25,7 @@ class PedidoServiceT16Test {
     private final DepositoClient depositos = mock(DepositoClient.class);
     private final PedidoWriter writer = mock(PedidoWriter.class);
     private final PedidoService service = new PedidoService(
-            pedidos, mock(HistoricoEstadoPedidoRepository.class), depositos, writer, mock(PendingOperacionService.class));
+            pedidos, mock(HistoricoEstadoPedidoRepository.class), depositos, writer);
 
     @Test
     void validaPedidoEstadoYDepositoAntesDeDelegarActualizacion() {

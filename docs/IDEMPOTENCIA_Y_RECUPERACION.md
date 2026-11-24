@@ -30,7 +30,13 @@ El fallo de una parada usa un envío inicial y hasta dos reintentos inmediatos c
 
 ### Entrega exitosa
 
-Entregas notifica primero a Pedidos y, tras una respuesta exitosa, actualiza la parada a `ENTREGADA`. Si la respuesta se pierde después del commit remoto y antes del commit local, Entregas no conserva la fecha de entrega usada en el comando. Al repetir el endpoint genera una nueva fecha; como `fechaEntrega` forma parte del payload idempotente, Pedidos puede rechazar el reenvío con conflicto por payload distinto. La parada local puede quedar `PENDIENTE` aunque el pedido ya esté `ENTREGADO`. Este resultado incierto no tiene recuperación automática implementada.
+Entregas notifica primero a Pedidos y, tras una respuesta exitosa, actualiza la parada a `ENTREGADA`. Si la respuesta se pierde después del commit remoto y antes del commit local, Entregas no conserva la fecha de entrega usada en el comando. Al repetir el endpoint genera una nueva fecha; como `fechaEntrega` forma parte del payload idempotente, Pedidos puede rechazar el reenvío con conflicto por payload distinto. La parada local puede quedar `PENDIENTE` aunque el pedido ya esté `ENTREGADO`. T35 agrega recuperación durable para el comando de intento fallido; este resultado incierto de entrega exitosa sigue fuera de ese alcance.
+
+### Recuperación T35 del intento fallido
+
+Antes de invocar a Pedidos, Entregas persiste el comando en `entregas.intento_fallido_pendiente`, además de la intención local ya registrada en la parada. La fila conserva pedido, entrega, parada, clave idempotente, payload JSON, estado, cantidad de envíos, próximo intento, lease de procesamiento y último error. El envío usa siempre `parada-{codParada}-fallo` y el mismo payload.
+
+Si Pedidos no está disponible o se pierde la respuesta, el comando vuelve a `PENDING` con espera creciente y el endpoint responde `503`; un worker vuelve a reclamarlo. Si la respuesta remota se perdió después de aplicar el comando, el ledger idempotente de Pedidos reconoce la misma clave y el mismo contenido sin incrementar otra vez el contador. Solo después de confirmar la respuesta, Entregas cambia la parada a `FALLIDA` y marca la operación `COMPLETED`. Los errores de negocio definitivos quedan en `FAILED`. Una operación que quedó `PROCESSING` al reiniciarse el proceso se puede reclamar cuando vence su lease de dos minutos.
 
 ### Intento fallido
 

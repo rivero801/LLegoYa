@@ -167,10 +167,10 @@ public class PedidosClient implements ConsultorPedidos, NotificadorInicioRutaPed
 
     @Override
     public void registrarIntentoFallido(Integer nroPedido, Integer idEntrega, Integer codParada,
-                                        String motivo, Instant fechaIntento) {
+                                        String motivo, Instant fechaIntento, String claveIdempotencia) {
         if (nroPedido == null || nroPedido <= 0 || idEntrega == null || idEntrega <= 0
                 || codParada == null || codParada <= 0 || motivo == null || motivo.isBlank()
-                || fechaIntento == null) {
+                || fechaIntento == null || !("parada-" + codParada + "-fallo").equals(claveIdempotencia)) {
             throw new BadRequestException(ErrorCodes.SOLICITUD_INVALIDA,
                     "El intento fallido requiere identificadores positivos, motivo y fecha válidos.");
         }
@@ -180,7 +180,7 @@ public class PedidosClient implements ConsultorPedidos, NotificadorInicioRutaPed
                 try {
                     restClient.patch()
                             .uri("/pedidos/{id}/intento-fallido", nroPedido)
-                            .header("X-Idempotency-Key", "parada-" + codParada + "-fallo")
+                            .header("X-Idempotency-Key", claveIdempotencia)
                             .body(requestBody)
                             .retrieve()
                             .onStatus(status -> status.value() == HttpStatus.CONFLICT.value(), (request, response) -> {

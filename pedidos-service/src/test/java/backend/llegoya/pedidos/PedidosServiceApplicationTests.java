@@ -11,7 +11,6 @@ import backend.llegoya.commons.filter.CorrelationIdFilter;
 import backend.llegoya.pedidos.client.DepositoClient;
 import backend.llegoya.pedidos.repository.HistoricoEstadoPedidoRepository;
 import backend.llegoya.pedidos.repository.PedidoRepository;
-import backend.llegoya.pedidos.repository.PendingOperacionRepository;
 import backend.llegoya.pedidos.service.PedidoWriter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,9 +37,6 @@ class PedidosServiceApplicationTests {
 
     @MockitoBean
     private PedidoWriter pedidoWriter;
-
-    @MockitoBean
-    private PendingOperacionRepository pendingOperacionRepository;
 
     @Autowired
     private CorrelationIdFilter correlationIdFilter;

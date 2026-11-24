@@ -13,12 +13,10 @@ import backend.llegoya.pedidos.api.PedidoResponse;
 import backend.llegoya.pedidos.api.HistorialEstadoPedidoResponse;
 import backend.llegoya.pedidos.api.SeguimientoPedidoResponse;
 
-import backend.llegoya.pedidos.entity.PendingOperacion;
 import backend.llegoya.pedidos.client.DepositoClient;
 import backend.llegoya.pedidos.entity.Pedido;
 import backend.llegoya.pedidos.repository.PedidoRepository;
 import backend.llegoya.pedidos.repository.HistoricoEstadoPedidoRepository;
-import backend.llegoya.pedidos.repository.PendingOperacionRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,39 +35,20 @@ public class PedidoService {
     private final HistoricoEstadoPedidoRepository historicoEstadoPedidoRepository;
     private final DepositoClient depositoClient;
     private final PedidoWriter pedidoWriter;
-    private final PendingOperacionService pendingOperacionService;
 
     public PedidoService(PedidoRepository pedidoRepository,
                          HistoricoEstadoPedidoRepository historicoEstadoPedidoRepository,
                          DepositoClient depositoClient,
-                         PedidoWriter pedidoWriter,
-                         PendingOperacionService pendingOperacionService) {
+                         PedidoWriter pedidoWriter) {
         this.pedidoRepository = pedidoRepository;
         this.historicoEstadoPedidoRepository = historicoEstadoPedidoRepository;
         this.depositoClient = depositoClient;
         this.pedidoWriter = pedidoWriter;
-        this.pendingOperacionService = pendingOperacionService;
     }
 
     public PedidoCreadoResponse crear(CrearPedidoRequest request) {
-        // Persist pending operation before external call to ensure durability
-        String payload = request.toString(); // simple serialization for demo
-        PendingOperacion pending = pendingOperacionService.crearOperacion("CREAR_PEDIDO", payload);
-        try {
-            // Simulate timeout if environment variable is set (for testing)
-            if (Boolean.parseBoolean(System.getenv("T35_SIMULATE_TIMEOUT"))) {
-                throw new RuntimeException("Simulated timeout during deposito validation");
-            }
-            depositoClient.validarActivo(request.idDeposito());
-            PedidoCreadoResponse resp = pedidoWriter.crear(request);
-            // Mark pending as completed
-            pendingOperacionService.marcarCompletada(pending.getId());
-            return resp;
-        } catch (Exception e) {
-            // Keep pending operation in PENDING state for retry; log and rethrow if needed
-            System.err.println("[T35] Error during crear pedido, will retry: " + e.getMessage());
-            throw e;
-        }
+        depositoClient.validarActivo(request.idDeposito());
+        return pedidoWriter.crear(request);
     }
 
     public PedidoResponse actualizar(Integer id, ActualizarPedidoRequest request) {
