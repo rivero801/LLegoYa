@@ -3,11 +3,10 @@ package backend.llegoya.pedidos.service;
 import backend.llegoya.pedidos.entity.PendingOperacion;
 import backend.llegoya.pedidos.repository.PendingOperacionRepository;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
-import java.time.LocalDateTime;
 import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 class PendingOperacionServiceTest {
@@ -16,20 +15,21 @@ class PendingOperacionServiceTest {
     private final PendingOperacionService service = new PendingOperacionService(repo);
 
     @Test
-    void guardar_asignaTimestampsYPersiste() {
-        PendingOperacion oper = new PendingOperacion();
-        oper.setTipoOperacion("VALIDAR_DEPOSITO");
-        oper.setPayload("{\"id\":8}");
-        oper.setEstado("PENDING");
-        // repo.save returns the same instance
+    void crearOperacion_asignaTimestampsYPersiste() {
+        // Prepare payload and type
+        String tipo = "VALIDAR_DEPOSITO";
+        String payload = "{\"id\":8}";
+        // repo.save returns the passed entity
         when(repo.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        PendingOperacion guardada = service.guardar(oper);
+        PendingOperacion operacion = service.crearOperacion(tipo, payload);
 
-        // Verifica que se haya llamado al repo
-        verify(repo).save(oper);
-        // Los timestamps son asignados por @PrePersist en la entidad
-        assertThat(guardada.getFechaCreacion()).isNotNull();
+        verify(repo).save(operacion);
+        // Timestamps are set by @PrePersist in the entity
+        assertThat(operacion.getFechaCreacion()).isNotNull();
+        assertThat(operacion.getEstado()).isEqualTo("PENDING");
+        assertThat(operacion.getTipoOperacion()).isEqualTo(tipo);
+        assertThat(operacion.getPayload()).isEqualTo(payload);
     }
 
     @Test
