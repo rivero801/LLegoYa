@@ -4,6 +4,8 @@ import backend.llegoya.commons.dto.DireccionDTO;
 import backend.llegoya.commons.dto.PedidoResumenDTO;
 import backend.llegoya.commons.dto.InicioRutaRequestDTO;
 import backend.llegoya.commons.dto.ConfirmarEntregaRequestDTO;
+import backend.llegoya.commons.dto.IntentoFallidoRequestDTO;
+import backend.llegoya.commons.dto.ResultadoIntentoPedidoDTO;
 import backend.llegoya.commons.exception.BadRequestException;
 import backend.llegoya.commons.exception.BusinessException;
 import backend.llegoya.commons.exception.ErrorCodes;
@@ -23,6 +25,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.ResourceAccessException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.DeserializationFeature;
@@ -35,8 +38,9 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 public class PedidosClient implements ConsultorPedidos, NotificadorInicioRutaPedidos,
-        NotificadorEntregaExitosaPedidos {
+        NotificadorEntregaExitosaPedidos, NotificadorIntentoFallidoPedidos {
     private static final String SERVICIO_NO_DISPONIBLE = "El servicio de pedidos no está disponible.";
+    private static final long[] REINTENTOS_MS = {300L, 600L};
     private static final Set<String> ESTADOS_PEDIDO = Set.of("PENDIENTE", "EN_RUTA", "ENTREGADO", "DEVUELTO", "CANCELADO");
     private static final JsonMapper JSON = JsonMapper.builder()
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
@@ -139,6 +143,63 @@ public class PedidosClient implements ConsultorPedidos, NotificadorInicioRutaPed
                     .toBodilessEntity();
         } catch (RestClientException exception) {
             throw new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE, exception);
+        }
+    }
+
+    @Override
+    public void registrarIntentoFallido(Integer nroPedido, Integer idEntrega, Integer codParada,
+                                        String motivo, Instant fechaIntento) {
+        if (nroPedido == null || nroPedido <= 0 || idEntrega == null || idEntrega <= 0
+                || codParada == null || codParada <= 0 || motivo == null || motivo.isBlank()
+                || fechaIntento == null) {
+            throw new BadRequestException(ErrorCodes.SOLICITUD_INVALIDA,
+                    "El intento fallido requiere identificadores positivos, motivo y fecha válidos.");
+        }
+        IntentoFallidoRequestDTO requestBody = new IntentoFallidoRequestDTO(idEntrega, codParada, motivo, fechaIntento);
+        for (int intento = 0; ; intento++) {
+            try {
+                restClient.patch()
+                        .uri("/pedidos/{id}/intento-fallido", nroPedido)
+                        .header("X-Idempotency-Key", "parada-" + codParada + "-fallo")
+                        .body(requestBody)
+                        .retrieve()
+                        .onStatus(status -> status.value() == HttpStatus.CONFLICT.value(), (request, response) -> {
+                            throw new BusinessException(HttpStatus.CONFLICT, ErrorCodes.TRANSICION_ESTADO_INVALIDA,
+                                    "El pedido " + nroPedido + " no admite registrar este intento fallido.");
+                        })
+                        .onStatus(status -> status.value() == HttpStatus.NOT_FOUND.value(), (request, response) -> {
+                            throw new ResourceNotFoundException(ErrorCodes.RECURSO_NO_ENCONTRADO,
+                                    "El pedido " + nroPedido + " no existe en pedidos-service.");
+                        })
+                        .onStatus(status -> esFallaTransitoria(status.value()), (request, response) -> {
+                            throw new FallaTransitoriaPedidosException("Respuesta transitoria de pedidos-service.");
+                        })
+                        .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
+                            throw servicioNoDisponible();
+                        })
+                        .body(ResultadoIntentoPedidoDTO.class);
+                return;
+            } catch (FallaTransitoriaPedidosException | ResourceAccessException exception) {
+                if (intento >= REINTENTOS_MS.length) {
+                    throw new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE, exception);
+                }
+                try {
+                    Thread.sleep(REINTENTOS_MS[intento]);
+                } catch (InterruptedException interrupcion) {
+                    Thread.currentThread().interrupt();
+                    throw new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE, interrupcion);
+                }
+            }
+        }
+    }
+
+    private boolean esFallaTransitoria(int status) {
+        return status == 502 || status == 503 || status == 504;
+    }
+
+    private static class FallaTransitoriaPedidosException extends RestClientException {
+        private FallaTransitoriaPedidosException(String message) {
+            super(message);
         }
     }
 

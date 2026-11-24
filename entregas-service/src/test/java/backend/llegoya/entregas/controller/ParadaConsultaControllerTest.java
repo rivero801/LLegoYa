@@ -41,6 +41,6 @@ class ParadaConsultaControllerTest {
 
     private static ParadaConsultaDTO dto() {
         return new ParadaConsultaDTO(5, 1, 101, 201, "PENDIENTE",
-                null, new EntregaAsociadaDTO(4, "EN_CURSO", "AA111BB", 7, "Central"));
+                null, null, new EntregaAsociadaDTO(4, "EN_CURSO", "AA111BB", 7, "Central"));
     }
 }

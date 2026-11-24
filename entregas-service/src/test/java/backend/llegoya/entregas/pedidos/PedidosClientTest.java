@@ -35,6 +35,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.client.ExpectedCount;
 import org.springframework.web.client.RestClient;
 
 class PedidosClientTest {
@@ -190,6 +191,67 @@ class PedidosClientTest {
                 .isInstanceOf(ExternalServiceUnavailableException.class)
                 .extracting(error -> ((BusinessException) error).getStatus())
                 .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        server.verify();
+    }
+
+    @Test
+    void notificaIntentoFallidoConMotivoFechaYClaveIdempotente() {
+        Instant fecha = Instant.parse("2026-11-23T13:45:00Z");
+        server.expect(requestTo("http://pedidos-service.test/pedidos/101/intento-fallido"))
+                .andExpect(method(HttpMethod.PATCH))
+                .andExpect(header("X-Idempotency-Key", "parada-501-fallo"))
+                .andExpect(content().json("""
+                        {"idEntrega":70,"codParada":501,"motivo":"domicilio cerrado","fechaIntento":"2026-11-23T13:45:00Z"}
+                        """))
+                .andRespond(withSuccess("""
+                        {"nroPedido":101,"estado":"PENDIENTE","cantIntentosFallidos":1}
+                        """, MediaType.APPLICATION_JSON));
+
+        client.registrarIntentoFallido(101, 70, 501, "domicilio cerrado", fecha);
+
+        server.verify();
+    }
+
+    @Test
+    void mapeaConflictoDeIntentoFallidoComo409() {
+        server.expect(requestTo("http://pedidos-service.test/pedidos/101/intento-fallido"))
+                .andRespond(withStatus(HttpStatus.CONFLICT));
+
+        assertThatThrownBy(() -> client.registrarIntentoFallido(101, 70, 501,
+                "domicilio cerrado", Instant.now()))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getStatus())
+                .isEqualTo(HttpStatus.CONFLICT);
+        server.verify();
+    }
+
+    @Test
+    void retryTransitorioReutilizaLaMismaClaveYPayloadHastaTercerIntento() {
+        server.expect(ExpectedCount.times(3), requestTo("http://pedidos-service.test/pedidos/101/intento-fallido"))
+                .andExpect(method(HttpMethod.PATCH))
+                .andExpect(header("X-Idempotency-Key", "parada-501-fallo"))
+                .andExpect(content().json("""
+                        {"idEntrega":70,"codParada":501,"motivo":"domicilio cerrado","fechaIntento":"2026-11-23T13:45:00Z"}
+                        """))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+
+        assertThatThrownBy(() -> client.registrarIntentoFallido(101, 70, 501,
+                "domicilio cerrado", Instant.parse("2026-11-23T13:45:00Z")))
+                .isInstanceOf(ExternalServiceUnavailableException.class)
+                .extracting(error -> ((BusinessException) error).getStatus())
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        server.verify();
+    }
+
+    @Test
+    void error500NoSeReintenta() {
+        server.expect(ExpectedCount.once(), requestTo("http://pedidos-service.test/pedidos/101/intento-fallido"))
+                .andRespond(withServerError());
+
+        assertThatThrownBy(() -> client.registrarIntentoFallido(101, 70, 501,
+                "domicilio cerrado", Instant.parse("2026-11-23T13:45:00Z")))
+                .isInstanceOf(ExternalServiceUnavailableException.class);
+
         server.verify();
     }
 

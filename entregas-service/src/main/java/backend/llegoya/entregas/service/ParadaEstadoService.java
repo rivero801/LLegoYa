@@ -10,6 +10,7 @@ import backend.llegoya.entregas.entity.enums.EstadoEntrega;
 import backend.llegoya.entregas.entity.enums.EstadoParada;
 import backend.llegoya.entregas.mapper.ConsultaEntregaMapper;
 import backend.llegoya.entregas.pedidos.NotificadorEntregaExitosaPedidos;
+import backend.llegoya.entregas.pedidos.NotificadorIntentoFallidoPedidos;
 import backend.llegoya.entregas.repository.EstadoRepository;
 import backend.llegoya.entregas.repository.HistoricoEstadoEntregaRepository;
 import backend.llegoya.entregas.repository.ParadaRepository;
@@ -26,24 +27,26 @@ import java.time.temporal.ChronoUnit;
 @Transactional
 public class ParadaEstadoService {
     private static final String AMBITO_PARADA = "PARADA";
-    private static final String AMBITO_ENTREGA = "ENTREGA";
 
     private final ParadaRepository paradaRepository;
     private final HistoricoEstadoEntregaRepository historicoEntregaRepository;
     private final EstadoRepository estadoRepository;
     private final NotificadorEntregaExitosaPedidos notificadorPedidos;
     private final ConsultaEntregaMapper consultaEntregaMapper;
+    private final NotificadorIntentoFallidoPedidos notificadorIntentoFallidoPedidos;
 
     public ParadaEstadoService(ParadaRepository paradaRepository,
                                HistoricoEstadoEntregaRepository historicoEntregaRepository,
                                EstadoRepository estadoRepository,
                                NotificadorEntregaExitosaPedidos notificadorPedidos,
-                               ConsultaEntregaMapper consultaEntregaMapper) {
+                               ConsultaEntregaMapper consultaEntregaMapper,
+                               NotificadorIntentoFallidoPedidos notificadorIntentoFallidoPedidos) {
         this.paradaRepository = paradaRepository;
         this.historicoEntregaRepository = historicoEntregaRepository;
         this.estadoRepository = estadoRepository;
         this.notificadorPedidos = notificadorPedidos;
         this.consultaEntregaMapper = consultaEntregaMapper;
+        this.notificadorIntentoFallidoPedidos = notificadorIntentoFallidoPedidos;
     }
 
     public ParadaConsultaDTO registrarEntrega(Integer codParada) {
@@ -58,11 +61,7 @@ public class ParadaEstadoService {
         }
 
         Integer idEntrega = parada.getEntrega().getIdEntrega();
-        String estadoEntrega = historicoEntregaRepository.findByEntrega_IdEntregaAndFechaFinIsNull(idEntrega)
-                .map(historico -> historico.getEstado().getNombre()).orElse(null);
-        if (!EstadoEntrega.EN_CURSO.name().equals(estadoEntrega)) {
-            throw transicionInvalida("Solo se puede registrar una entrega exitosa de una entrega EN_CURSO.");
-        }
+        validarEntregaEnCurso(idEntrega);
 
         Estado entregada = estadoRepository.findByNombreAndAmbito(EstadoParada.ENTREGADA.name(), AMBITO_PARADA)
                 .orElseThrow(() -> new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
@@ -75,31 +74,40 @@ public class ParadaEstadoService {
         return consultaEntregaMapper.toParada(paradaRepository.save(parada));
     }
 
-    public Parada registrarFallo(Integer codParada, String motivo) {
+    public ParadaConsultaDTO registrarFallo(Integer codParada, String motivo) {
         if (motivo == null || motivo.isBlank()) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.SOLICITUD_INVALIDA,
                     "El motivo del fallo es obligatorio.");
         }
-        return resolver(codParada, EstadoParada.FALLIDA);
-    }
-
-    private Parada resolver(Integer codParada, EstadoParada destino) {
         Parada parada = paradaRepository.findById(codParada)
                 .orElseThrow(() -> new ResourceNotFoundException("La parada " + codParada + " no existe."));
-        if (!EstadoParada.PENDIENTE.name().equals(parada.getEstado().getNombre())) {
-            throw transicionInvalida("La parada " + codParada + " ya fue resuelta.");
+        String estadoActual = parada.getEstado().getNombre();
+        if (EstadoParada.FALLIDA.name().equals(estadoActual)) {
+            return consultaEntregaMapper.toParada(parada);
+        }
+        if (!EstadoParada.PENDIENTE.name().equals(estadoActual)) {
+            throw transicionInvalida("La parada " + codParada + " ya fue resuelta como " + estadoActual + ".");
         }
         Integer idEntrega = parada.getEntrega().getIdEntrega();
+        validarEntregaEnCurso(idEntrega);
+        Estado fallida = estadoRepository.findByNombreAndAmbito(EstadoParada.FALLIDA.name(), AMBITO_PARADA)
+                .orElseThrow(() -> new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
+                        ErrorCodes.ERROR_INTERNO_SERVIDOR, "No está configurado el estado FALLIDA."));
+        Instant fechaIntento = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        notificadorIntentoFallidoPedidos.registrarIntentoFallido(parada.getNroPedido(), idEntrega,
+                codParada, motivo, fechaIntento);
+        parada.setEstado(fallida);
+        parada.setMotivoFallo(motivo);
+        parada.setFechaResolucion(LocalDateTime.ofInstant(fechaIntento, ZoneId.systemDefault()));
+        return consultaEntregaMapper.toParada(paradaRepository.save(parada));
+    }
+
+    private void validarEntregaEnCurso(Integer idEntrega) {
         String estadoEntrega = historicoEntregaRepository.findByEntrega_IdEntregaAndFechaFinIsNull(idEntrega)
                 .map(historico -> historico.getEstado().getNombre()).orElse(null);
         if (!EstadoEntrega.EN_CURSO.name().equals(estadoEntrega)) {
             throw transicionInvalida("Solo se puede resolver una parada de una entrega EN_CURSO.");
         }
-        Estado estado = estadoRepository.findByNombreAndAmbito(destino.name(), AMBITO_PARADA)
-                .orElseThrow(() -> new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
-                        ErrorCodes.ERROR_INTERNO_SERVIDOR, "No está configurado el estado " + destino.name() + "."));
-        parada.setEstado(estado);
-        return paradaRepository.save(parada);
     }
 
     private static BusinessException transicionInvalida(String mensaje) {

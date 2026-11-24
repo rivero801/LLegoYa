@@ -28,7 +28,7 @@ class ParadaEstadoControllerTest {
     @Test
     void endpointDevuelveLaParadaActualizada() throws Exception {
         when(service.registrarEntrega(501)).thenReturn(new ParadaConsultaDTO(501, 1, 42, 88,
-                "ENTREGADA", LocalDateTime.of(2026, 11, 23, 10, 30), null));
+                "ENTREGADA", LocalDateTime.of(2026, 11, 23, 10, 30), null, null));
 
         mvc.perform(patch("/paradas/501/entrega"))
                 .andExpect(status().isOk())
@@ -37,5 +37,27 @@ class ParadaEstadoControllerTest {
                 .andExpect(jsonPath("$.fechaResolucion").value("2026-11-23T10:30:00"));
 
         verify(service).registrarEntrega(501);
+    }
+
+    @Test
+    void endpointDeFalloDevuelveLaParadaActualizada() throws Exception {
+        when(service.registrarFallo(501, "domicilio cerrado")).thenReturn(new ParadaConsultaDTO(501, 1, 42, 88,
+                "FALLIDA", LocalDateTime.of(2026, 11, 23, 10, 30), "domicilio cerrado", null));
+
+        mvc.perform(patch("/paradas/501/fallo").contentType("application/json")
+                        .content("{\"motivo\":\"domicilio cerrado\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.codParada").value(501))
+                .andExpect(jsonPath("$.estado").value("FALLIDA"))
+                .andExpect(jsonPath("$.motivoFallo").value("domicilio cerrado"));
+
+        verify(service).registrarFallo(501, "domicilio cerrado");
+    }
+
+    @Test
+    void endpointDeFalloRechazaMotivoVacio() throws Exception {
+        mvc.perform(patch("/paradas/501/fallo").contentType("application/json")
+                        .content("{\"motivo\":\" \"}"))
+                .andExpect(status().isBadRequest());
     }
 }

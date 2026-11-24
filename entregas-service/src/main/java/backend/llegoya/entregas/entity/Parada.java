@@ -50,6 +50,9 @@ public class Parada {
     @Column(name = "fecha_resolucion")
     private LocalDateTime fechaResolucion;
 
+    @Column(name = "motivo_fallo")
+    private String motivoFallo;
+
     public Parada() {
     }
 
@@ -131,6 +134,14 @@ public class Parada {
 
     public void setFechaResolucion(LocalDateTime fechaResolucion) {
         this.fechaResolucion = fechaResolucion;
+    }
+
+    public String getMotivoFallo() {
+        return motivoFallo;
+    }
+
+    public void setMotivoFallo(String motivoFallo) {
+        this.motivoFallo = motivoFallo;
     }
 
     @Override

@@ -106,7 +106,7 @@ class EntregasSecurityTests {
         "PATCH, /entregas/70/cierre, OPERATOR_OR_DRIVER",
         "PATCH, /entregas/70/inicio, DRIVER",
         "PATCH, /paradas/501/entrega, OPERATOR_OR_DRIVER",
-        "PATCH, /paradas/501/fallo, DRIVER"
+        "PATCH, /paradas/501/fallo, OPERATOR_OR_DRIVER"
     })
     void appliesDirectMatrix(String method, String path, String access) throws Exception {
         assertAccess(method, path, null, access.equals("PUBLIC") ? 204 : 401);
