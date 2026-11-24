@@ -479,6 +479,11 @@ class PlanificacionHttpTest {
         TRAMOS_INVALIDOS(503, NO_DISPONIBLE),
         OSRM_CAIDO(503, NO_DISPONIBLE),
         CLIMA_ADVERSO(422, "CLIMA_ADVERSO"),
+        CLIMA_LLUVIA_EXTREMA(422, "CLIMA_ADVERSO"),
+        CLIMA_VISIBILIDAD_REDUCIDA(422, "CLIMA_ADVERSO"),
+        CLIMA_GRANIZO_96(422, "CLIMA_ADVERSO"),
+        CLIMA_GRANIZO_99(422, "CLIMA_ADVERSO"),
+        CLIMA_ORIGEN_ADVERSO(422, "CLIMA_ADVERSO"),
         CLIMA_INSUFICIENTE(503, NO_DISPONIBLE),
         CLIMA_CAIDO(503, NO_DISPONIBLE);
 
@@ -657,10 +662,19 @@ class PlanificacionHttpTest {
                     segundo -> segundo <= hora(q.get("end_hour")).getEpochSecond(), segundo -> segundo + 3600)
                     .boxed().toList();
             int muestras = tiempos.size();
-            boolean adverso = escenario == Escenario.CLIMA_ADVERSO && q.get("latitude").equals("-31.6");
-            var horas = Map.of("time", tiempos, "precipitation", Collections.nCopies(muestras, 0),
-                    "wind_gusts_10m", Collections.nCopies(muestras, adverso ? 180 : 0),
-                    "visibility", Collections.nCopies(muestras, 10000), "weather_code", Collections.nCopies(muestras, 0));
+            boolean esDestino = q.get("latitude").equals("-31.6");
+            boolean esOrigen = q.get("latitude").equals("-31.4");
+            boolean vientoAdverso = (escenario == Escenario.CLIMA_ADVERSO && esDestino)
+                    || (escenario == Escenario.CLIMA_ORIGEN_ADVERSO && esOrigen);
+            boolean lluviaAdversa = escenario == Escenario.CLIMA_LLUVIA_EXTREMA && esDestino;
+            boolean visibilidadAdversa = escenario == Escenario.CLIMA_VISIBILIDAD_REDUCIDA && esDestino;
+            int codigoClima = (escenario == Escenario.CLIMA_GRANIZO_96 && esDestino) ? 96
+                    : (escenario == Escenario.CLIMA_GRANIZO_99 && esDestino) ? 99 : 0;
+            var horas = Map.of("time", tiempos,
+                    "precipitation", Collections.nCopies(muestras, lluviaAdversa ? 25 : 0),
+                    "wind_gusts_10m", Collections.nCopies(muestras, vientoAdverso ? 180 : 0),
+                    "visibility", Collections.nCopies(muestras, visibilidadAdversa ? 100 : 10000),
+                    "weather_code", Collections.nCopies(muestras, codigoClima));
             var unidades = Map.of("time", "unixtime", "precipitation", "mm", "wind_gusts_10m", "km/h",
                     "visibility", "m", "weather_code", "wmo code");
             responder(ex, 200, JSON.writeValueAsString(Map.of("hourly", horas, "hourly_units", unidades)));
