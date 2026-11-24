@@ -80,30 +80,32 @@ Desde la raíz del repositorio:
 
 ### 4.1. Ejecutar suites unitarias y de transporte de T40 (264 pruebas sin dependencias externas)
 ```powershell
-.\mvnw.cmd test -pl entregas-service "-Dtest=ReglasClimaTest,PronosticoClimaTest,NominatimClientTest,NominatimPropertiesTest,NominatimTransportTest,OsrmClientTest,OsrmPropertiesTest,OsrmTransportTest,OpenMeteoClientTest,OpenMeteoPropertiesTest,OpenMeteoTransportTest,ClimaServiceTest,PlanificacionClimaExtremoApisCaidasTest,PlanificacionValidacionServiceTest"
+.\mvnw.cmd test -pl entregas-service -am "-Dtest=ReglasClimaTest,PronosticoClimaTest,NominatimClientTest,NominatimPropertiesTest,NominatimTransportTest,OsrmClientTest,OsrmPropertiesTest,OsrmTransportTest,OpenMeteoClientTest,OpenMeteoPropertiesTest,OpenMeteoTransportTest,ClimaServiceTest,PlanificacionClimaExtremoApisCaidasTest,PlanificacionValidacionServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false"
 ```
 
 ### 4.2. Ejecutar individualmente las suites nuevas de T40
 ```powershell
 # Pruebas integrales de flujo de planificación y ausencia de persistencia
-.\mvnw.cmd test -pl entregas-service "-Dtest=PlanificacionClimaExtremoApisCaidasTest"
+.\mvnw.cmd test -pl entregas-service -am "-Dtest=PlanificacionClimaExtremoApisCaidasTest" "-Dsurefire.failIfNoSpecifiedTests=false"
 
 # Pruebas de transporte real con timeouts para Nominatim
-.\mvnw.cmd test -pl entregas-service "-Dtest=NominatimTransportTest"
+.\mvnw.cmd test -pl entregas-service -am "-Dtest=NominatimTransportTest" "-Dsurefire.failIfNoSpecifiedTests=false"
 
 # Pruebas de transporte real con timeouts para OSRM
-.\mvnw.cmd test -pl entregas-service "-Dtest=OsrmTransportTest"
+.\mvnw.cmd test -pl entregas-service -am "-Dtest=OsrmTransportTest" "-Dsurefire.failIfNoSpecifiedTests=false"
 
 # Pruebas unitarias de reglas climáticas
-.\mvnw.cmd test -pl entregas-service "-Dtest=ReglasClimaTest"
+.\mvnw.cmd test -pl entregas-service -am "-Dtest=ReglasClimaTest" "-Dsurefire.failIfNoSpecifiedTests=false"
 ```
 
 ### 4.3. Pruebas HTTP E2E con PostgreSQL (requiere `llegoya_db` activo)
 ```powershell
-.\mvnw.cmd test -pl entregas-service "-Dtest=PlanificacionHttpTest"
+.\mvnw.cmd test -pl entregas-service -am "-Dtest=PlanificacionHttpTest" "-Dsurefire.failIfNoSpecifiedTests=false"
 ```
 
 ---
 
+`PlanificacionHttpTest` se omite en la suite normal si no está definida `ENTREGAS_DB_URL`. Para ejecutarla, configurá también `ENTREGAS_APP_USER`, `ENTREGAS_APP_PASSWORD`, `ENTREGAS_MIGRATOR_USER` y `ENTREGAS_MIGRATOR_PASSWORD`. El Compose raíz publica PostgreSQL en `127.0.0.1:5433`; el Compose aislado de PostgreSQL usa `127.0.0.1:5432`. Ver [README: PostgreSQL local](../README.md#postgresql-local) para los valores y comandos.
+
 ## 5. Limitaciones Conocidas y Dependencias
-- **PostgreSQL local:** Las pruebas de integración JDBC que acceden a base real (`PlanificacionHttpTest`, `EntregasRepositoryTests`, `PostgresConnectionIT`) requieren el contenedor oficial de `llegoya_db` activo en el puerto 5432. Si el puerto 5432 se encuentra ocupado por otro servicio local, las 264 pruebas unitarias, de transporte con servidor local loopback y de servicio orquestado continúan pasando al 100% de forma completamente independiente y determinista.
+- **PostgreSQL local:** Las pruebas de integración JDBC que acceden a base real (`PlanificacionHttpTest`, `EntregasRepositoryTests`, `PostgresConnectionIT`) requieren `llegoya_db` inicializada y credenciales de app y migración. Las suites unitarias, de transporte con servidor loopback y orquestación climática no requieren PostgreSQL.

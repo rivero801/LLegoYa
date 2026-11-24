@@ -62,6 +62,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -83,6 +84,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"server.address=127.0.0.1", "spring.jpa.open-in-view=false"})
+@EnabledIfEnvironmentVariable(named = "ENTREGAS_DB_URL", matches = "jdbc:postgresql:.+")
 class PlanificacionHttpTest {
     private static final String MATRICULA = "ZZ928ZZ";
     private static final String OTRO_VEHICULO = "ZZ929ZZ";

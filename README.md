@@ -143,7 +143,17 @@ El realm de desarrollo y las pruebas de los flujos OIDC se ejecutan de forma ind
 
 Para iniciar Pedidos o Entregas con persistencia, levantá PostgreSQL y configurá las credenciales del servicio según la [guía de PostgreSQL](infra/postgres/README.md). Las pruebas de `entregas-service` activan por defecto el perfil Maven `test`, que usa H2 en memoria y desactiva Flyway; no requieren PostgreSQL.
 
-La prueba de integración `PlanificacionHttpTest` de Entregas requiere PostgreSQL disponible en `127.0.0.1:5432` y las credenciales de desarrollo de `entregas_app` y `entregas_migrator`. Ejecutala desde la raíz con `./mvnw -pl entregas-service -am test` (`-am` también compila `llegoya-commons`). La prueba reemplaza `PEDIDOS_BASE_URL` por un servidor HTTP simulado y configura el secreto técnico, pero conserva el `PedidosClient` HTTP real.
+`PlanificacionHttpTest` es una prueba HTTP de integración contra PostgreSQL. La suite Maven la omite cuando no se configura `ENTREGAS_DB_URL`; con la variable presente, también requiere `ENTREGAS_APP_USER`, `ENTREGAS_APP_PASSWORD`, `ENTREGAS_MIGRATOR_USER` y `ENTREGAS_MIGRATOR_PASSWORD`. El Compose raíz publica PostgreSQL en `127.0.0.1:5433` por defecto (el Compose aislado de `infra/postgres` usa `5432`). Después de iniciar la base, podés configurar los defaults locales en PowerShell así:
+
+```powershell
+$env:ENTREGAS_DB_URL = 'jdbc:postgresql://127.0.0.1:5433/llegoya_db'
+$env:ENTREGAS_APP_USER = 'entregas_app'
+$env:ENTREGAS_APP_PASSWORD = 'entregas_app_dev'
+$env:ENTREGAS_MIGRATOR_USER = 'entregas_migrator'
+$env:ENTREGAS_MIGRATOR_PASSWORD = 'entregas_migrator_dev'
+```
+
+Luego ejecutá desde la raíz `.\mvnw.cmd -pl entregas-service -am -Dtest=PlanificacionHttpTest -Dsurefire.failIfNoSpecifiedTests=false test` (`-am` también compila `llegoya-commons`; el flag permite que Commons continúe aunque ese filtro no seleccione tests allí). La prueba reemplaza `PEDIDOS_BASE_URL` por un servidor HTTP simulado y configura el secreto técnico, pero conserva el `PedidosClient` HTTP real.
 
 ### Pruebas de flujo T41
 
