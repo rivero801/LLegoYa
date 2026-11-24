@@ -20,19 +20,19 @@
 
 ## 2. Resumen Ejecutivo <a name="resumen-ejecutivo"></a>
 - **Alcance**: Documentar las tres integraciones externas que forman parte del flujo de planificación: `NominatimClient`, `OsrmClient` y `OpenMeteoClient`.
-- **Auditoría**: Cada endpoint está descrito con URL, método HTTP, parámetros, encabezados, tiempo de espera (timeout) y códigos de error esperados (incluidos los códigos de negocio 422 y 503). Se añaden artefactos de mock versionados y se indica cómo ejecutar los fixtures de test.
-- **Mantenimiento**: Los mocks están bajo `src/test/resources/mocks/…` y se versionan con la etiqueta `t44-mocks-v1.0`. Los tests pueden ejecutarse en CI sin acceso a los servicios reales.
+- **Auditoría**: Cada endpoint está descrito con URL, método HTTP, parámetros, encabezados, timeouts (2 s / 5 s) y códigos de error de negocio (422 y 503). Se incluyen los test unitarios que ejercen los fixtures JSON inline.
+- **Mantenimiento**: Los mocks están definidos dentro de los tests JUnit (`NominatimClientTest`, `OsrmClientTest`, `OpenMeteoClientTest`, `OpenMeteoTransportTest`). No se necesita carpeta de recursos externa.
 
 ---
 
 ## 3. Catálogo de APIs Externas <a name="catalogo-de-apis-externas"></a>
 | # | API | Propósito | Proveedor | URL Base | Tipo de Autenticación |
 |---|-----|-----------|-----------|----------|-----------------------|
-| 1 | **Geocodificación** | Convertir dirección ↔ coordenadas | Nominatim (OSMF) | `https://nominatim.openstreetmap.org` | Ninguna (público) |
-| 2 | **Rutas** | Calcular ruta óptima entre waypoints | OSRM (OSMF) | `https://router.project-osrm.org` | Ninguna (público) |
-| 3 | **Clima** | Obtener pronóstico y variables atmosféricas | Open‑Meteo | `https://api.open-meteo.com` | Ninguna (público) |
+| 1 | **Geocodificación** | Convertir dirección ↔ coordenadas | Nominatim (OSMF) | `https://nominatim.openstreetmap.org` (configurable) | Ninguna (público) |
+| 2 | **Rutas** | Calcular ruta óptima entre waypoints | OSRM (FOSSGIS demo) | `https://router.project-osrm.org` (configurable) | Ninguna (público) |
+| 3 | **Clima** | Obtener pronóstico y variables atmosféricas | Open‑Meteo | `https://api.open-meteo.com` (configurable) | Ninguna (público) |
 
-> **Nota**: Los endpoints utilizan HTTPS y no requieren autenticación por token; sin embargo, se recomienda respetar la política de uso razonable (rate‑limit) de cada servicio.
+> **Nota**: Los endpoints son públicos; se recomienda respetar las cuotas de uso de cada proveedor (ver sección 5).
 
 ---
 
@@ -40,41 +40,42 @@
 ### 4.1. `NominatimClient` – Búsqueda de dirección
 - **URL**: `GET https://nominatim.openstreetmap.org/search`
 - **Parámetros obligatorios**:
-  - `q` (string, UTF‑8): texto de la dirección a geocodificar.
+  - `q` (string, UTF‑8): texto a geocodificar.
   - `format=jsonv2`
   - `limit=1`
-  - `addressdetails=1`
-  - `countrycodes=ar` (opcional, para limitar a Argentina)
-- **Cabeceras**: `User-Agent` obligatorio (valor configurado en `application.properties` → `nominatim.userAgent`).
-- **Timeout**: 5 s configurado en `RestTemplate`/`WebClient`.
+  - `countrycodes` (obligatorio, por defecto `ar`).
+- **Cabeceras**:
+  - `User-Agent` (valor configurable en `application.properties` → `nominatim.userAgent`).
+  - `Accept-Language: es,en;q=0.8`.
+- **Timeouts**: conexión 2 s, lectura 5 s (configurados en `RestTemplate`).
 - **Códigos de error de negocio**:
-  - `422 GEOCODIFICACION_FALLIDA` → cuando la respuesta JSON está vacía o no contiene resultados.
-  - `503 SERVICE_UNAVAILABLE` → cuando el HTTP status es distinto a 200 o se supera el timeout.
-- **Ejemplo de respuesta exitosa** (simplificado):
+  - `422 GEOCODIFICACION_FALLIDA` → respuesta JSON vacía (`[]`).
+  - `503 SERVICIO_REMOTO_NO_DISPONIBLE` → cualquier código distinto de 200, timeout, cuerpo nulo o JSON inválido.
+- **Ejemplo de respuesta exitosa**:
 ```json
 [{ "place_id": 12345, "lat": "-34.6037", "lon": "-58.3816", "display_name": "Buenos Aires, Argentina" }]
 ```
 
 ### 4.2. `OsrmClient` – Cálculo de ruta
-- **URL**: `POST https://router.project-osrm.org/trip/v1/driving/{lon1,lat1};{lon2,lat2};…`
+- **URL**: `GET https://router.project-osrm.org/trip/v1/driving/{lon1,lat1};{lon2,lat2};…`
 - **Parámetros de query**:
   - `roundtrip=false`
   - `source=first`
   - `destination=any`
   - `overview=false`
-  - `steps=false`
-- **Orden**: Los resultados se devuelven ordenados por `waypoint_index`.
-- **Totales**: `distance` (metros) y `duration` (segundos) aparecen bajo `trips[0].distance` y `trips[0].duration`.
-- **Tratamiento de tramos opcionales**: Si un waypoint no es alcanzable, OSRM marca el waypoint con `hint` vacío y la ruta se marca como `incomplete` → el backend responde con `503 ROUTING_SERVICE_UNAVAILABLE`.
-- **Timeout**: 5 s.
-- **Códigos de error**:
-  - `503 SERVICE_UNAVAILABLE` → cualquier status distinto de 200, timeout o respuesta sin `trips`.
-- **Ejemplo de payload** (fragmento):
+- **Orden**: Los resultados se devuelven ordenados por `waypoint_index` tal como fueron solicitados.
+- **Tratamiento de `legs`**:
+  - El campo `legs` es opcional; si está presente, el número de `legs` debe ser `waypoints.size() - 1`.
+  - Cuando `legs` falta, la respuesta sigue siendo válida y solo se reportan `distance` y `duration` totales.
+- **Timeout**: 5 s de lectura.
+- **Código de error**:
+  - `503 SERVICIO_REMOTO_NO_DISPONIBLE` para cualquier respuesta no 200, timeout o payload incompleto.
+- **Ejemplo de payload**:
 ```json
 {
   "code": "Ok",
   "trips": [{ "distance": 12000, "duration": 900 }],
-  "waypoints": [{"hint":"…","waypoint_index":0},{"hint":"…","waypoint_index":1}]
+  "waypoints": [{"waypoint_index":0},{"waypoint_index":1}]
 }
 ```
 
@@ -83,25 +84,23 @@
 - **Parámetros obligatorios**:
   - `latitude`
   - `longitude`
-  - `hourly=precipitation,rain,wind_speed,visibility,weathercode`
-  - `timezone=UTC`
-- **Unidades**: Métrico (km/h para viento, mm para precipitación, metros para visibilidad).
+  - `hourly=precipitation,wind_gusts_10m,visibility,weather_code`
+  - `start_hour` (ISO‑8601, zona GMT)
+  - `end_hour` (ISO‑8601, zona GMT)
+  - `timezone=GMT`
+- **Unidades**: Métrico (mm para precipitación, km/h para viento, metros para visibilidad).
 - **Timeout**: 5 s.
-- **Códigos de negocio (RN02)**:
-  - `422 CLIMA_ADVERSE` → cuando los valores superan los umbrales críticos:
-    - precipitación `≥ 20 mm/h`
-    - ráfaga de viento `≥ 70 km/h`
-    - visibilidad `< 200 m`
-    - código WMO `96` o `99` (tormenta o nieve extrema).
-  - `503 SERVICE_UNAVAILABLE` → cuando el servicio devuelve status distinto de 200, timeout o payload incompleto.
-- **Ejemplo de respuesta** (simplificado):
+- **Códigos de error de negocio**:
+  - `422 CLIMA_ADVERSO` → algún valor supera los umbrales críticos (ver sección 5).
+  - `503 SERVICIO_REMOTO_NO_DISPONIBLE` → error HTTP, timeout o payload incompleto.
+- **Ejemplo de respuesta**:
 ```json
 {
   "hourly": {
-    "precipitation": [0, 22.5, 0],
-    "wind_speed": [15, 80, 20],
-    "visibility": [10000, 150, 5000],
-    "weathercode": [0, 96, 0]
+    "precipitation": [0,22.5,0],
+    "wind_gusts_10m": [15,80,20],
+    "visibility": [10000,150,5000],
+    "weather_code": [0,96,0]
   }
 }
 ```
@@ -110,87 +109,87 @@
 ## 5. Criterios Climáticos (RN02) <a name="criterios-climaticos"></a>
 | Variable | Umbral crítico | Acción del backend |
 |----------|----------------|--------------------|
-| `precipitation` (mm/h) | `≥ 20` | lanzar excepción `422 CLIMA_ADVERSE` y registrar auditoría `extreme_precipitation` |
-| `wind_speed` (km/h) | `≥ 70` | lanzar excepción `422 CLIMA_ADVERSE` y registrar auditoría `extreme_wind` |
-| `visibility` (m) | `< 200` | lanzar excepción `422 CLIMA_ADVERSE` y registrar auditoría `low_visibility` |
-| `weathercode` | `96` o `99` | lanzar excepción `422 CLIMA_ADVERSE` y registrar auditoría `severe_weather` |
+| `precipitation` (mm/h) | `≥ 20.0` | lanzar excepción `422 CLIMA_ADVERSO` y registrar audit `clima_adverso` |
+| `wind_gusts_10m` (km/h) | `≥ 70.0` | lanzar excepción `422 CLIMA_ADVERSO` |
+| `visibility` (m) | `< 200.0` | lanzar excepción `422 CLIMA_ADVERSO` |
+| `weather_code` | `96` o `99` | lanzar excepción `422 CLIMA_ADVERSO` |
 
-El backend verifica los valores **para cada hora** dentro del intervalo de la ruta planificada. Si **alguna** hora supera cualquiera de los umbrales, la planificación se aborta con código 422.
+El servicio evalúa **cada hora** dentro del intervalo de la ruta. Si **alguna** hora supera cualquiera de los umbrales, la planificación aborta con código 422.
 
 ---
 
 ## 6. Manejo de Límite de Uso (Rate Limits) <a name="manejo-de-limite-de-uso"></a>
-- **Política general**: Cada cliente mantiene un contador de llamadas por minuto/hora en Redis (`key: rate:{api}:{endpoint}`).
-- **Valores recomendados** (consultados en la documentación pública de cada API):
-  - Nominatim: 1 request / second por IP.
-  - OSRM: 10 requests / second.
-  - Open‑Meteo: 5 requests / second.
-- **Implementación**: Middleware `RateLimiter` que, al superar el límite, devuelve `429 Too Many Requests` con encabezado `Retry-After` (segundos).
-- **Alertas**: Cuando el uso supera el 80 % del límite, se envía un mensaje a Slack `#backend-alerts`.
+Los proveedores imponen sus propias cuotas; la aplicación **no** implementa un rate‑limiter interno.
+- **Nominatim (OSMF)**: 1 request / second por IP (política pública).
+- **OSRM (FOSSGIS demo)**: 1 request / second (límites de la demo pública).
+- **Open‑Meteo**: límites gratuitos (≈ 10 requests / min, 100 requests / día) según su documentación pública.
+> La aplicación respeta estas cuotas enviando peticiones únicamente cuando la lógica de negocio lo requiere; no hay reintentos automáticos ni back‑off.
 ---
 
 ## 7. Gestión de Fallas y Estrategias de Resiliencia <a name="gestion-de-fallas"></a>
-| Tipo de falla | Síntoma | Acción automática | Registro de auditoría |
-|---------------|---------|-------------------|-----------------------|
-| **Timeout (>5 s)** | Request colgado | Cancelar y registrar `timeout` → devolver `503 SERVICE_UNAVAILABLE`. |
-| **HTTP 5xx** | Servicio externo no disponible | No reintentar (se considera crítico) → devolver `503 SERVICE_UNAVAILABLE`. |
-| **Respuesta inválida / payload incompleto** | JSON mal formado o falta de campos obligatorios | Registrar `invalid_response` → devolver `503 SERVICE_UNAVAILABLE`. |
-| **Geocodificación sin resultados** | `[]` o `null` en Nominatim | Devolver `422 GEOCODIFICACION_FALLIDA`. |
-| **Clima adverso** | Umbrales RN02 superados | Devolver `422 CLIMA_ADVERSE`. |
+| Tipo de falla | Síntoma | Acción automática | Código HTTP |
+|---------------|---------|-------------------|-------------|
+| **Timeout (>5 s)** | Request colgado | Cancelar y registrar `timeout` → devolver `503 SERVICIO_REMOTO_NO_DISPONIBLE` | 503 |
+| **HTTP 5xx** | Servicio externo no disponible | No reintentar (fallo crítico) → devolver `503 SERVICIO_REMOTO_NO_DISPONIBLE` | 503 |
+| **Respuesta inválida / payload incompleto** | JSON mal formado o campos faltantes | Registrar `invalid_response` → devolver `503 SERVICIO_REMOTO_NO_DISPONIBLE` | 503 |
+| **Geocodificación sin resultados** | `[]` | Devolver `422 GEOCODIFICACION_FALLIDA` | 422 |
+| **Clima adverso** | Umbrales RN02 superados | Devolver `422 CLIMA_ADVERSO` | 422 |
 
-**Importante**: Cuando una falla es considerada *crítica* (HTTP 5xx, timeout, respuesta inválida), el flujo de `PlanificacionService` aborta la transacción antes de intentar persistir en la base de datos. No se ejecutan reintentos ni fallback a datos cacheados, cumpliendo con la regla de que una falla externa impide la escritura.
+**Secuencia real** (`PlanificacionService`):
+1. Geocodificación → si falla, aborta.
+2. Cálculo de ruta → si falla, aborta.
+3. Validación climática → si falla, aborta.
+4. Sólo después de los tres pasos exitosos se abre la transacción `@Transactional` en `PlanificacionPersistencia.crear(...)`.
 ---
 
 ## 8. Fuentes de Datos Geográficos <a name="fuentes-geograficas"></a>
-| Fuente | Tipo de dato | Cobertura | Actualización | Licencia |
-|--------|--------------|-----------|----------------|----------|
-| OpenStreetMap (OSMF) | Mapas vectoriales y POI | Global | Replicación continua (≈ cada 24 h) | ODbL |
-| Nominatim (OSMF) | Geocodificación (dirección ↔ coordenadas) | Global | En tiempo real (dependiendo de la actualización de OSM) | ODbL |
-| OSRM (OSMF) | Cálculo de rutas | Global | Basado en OSM, actualizado con la réplica de OSM | ODbL |
-| Open‑Meteo | Variables atmosféricas | Global | Cada hora | CC‑0 (public domain) |
+| Fuente | Tipo de dato | Operador | Licencia |
+|--------|--------------|----------|----------|
+| OpenStreetMap (OSMF) | Mapas vectoriales y POI | Comunidad OSM | ODbL |
+| Nominatim (OSMF) | Geocodificación | Comunidad OSM | ODbL |
+| OSRM (demo) | Cálculo de rutas | FOSSGIS | ODbL |
+| Open‑Meteo | Variables atmosféricas | Open‑Meteo Ltd. | CC BY 4.0 |
 ---
 
 ## 9. Ejemplos Reproducibles con Mocks <a name="ejemplos-con-mocks"></a>
-Los fixtures utilizados en los tests del proyecto se encuentran bajo `src/test/resources/mocks/`:
-| Cliente | Fixture | Descripción |
-|--------|---------|-------------|
-| `NominatimClientTest` | `nominatim/success.json` | Respuesta exitosa con un único waypoint. |
-| `NominatimClientTest` | `nominatim/empty.json` | Respuesta vacía → dispara `422 GEOCODIFICACION_FALLIDA`. |
-| `OsrmClientTest` | `osrm/trip_success.json` | Ruta válida con `distance` y `duration`. |
-| `OsrmClientTest` | `osrm/trip_error.json` | Status 502 o payload sin `trips`. |
-| `OpenMeteoClientTest` | `openmeteo/extreme.json` | Valores que superan los umbrales RN02. |
-| `OpenMeteoClientTest` | `openmeteo/normal.json` | Valores dentro de rangos aceptables. |
+Los tests unitarios cargan fixtures JSON **inline** mediante `WireMock` (configuración en `WireMockConfig.java`). Los archivos relevantes son:
+| Cliente | Test | Fixture JSON inline |
+|--------|------|----------------------|
+| `NominatimClient` | `NominatimClientTest` | `success.json` (respuesta con un waypoint) y `empty.json` (respuesta vacía) |
+| `OsrmClient` | `OsrmClientTest` | `trip_success.json` (ruta válida) y `trip_error.json` (payload sin `trips` o status 502) |
+| `OpenMeteoClient` | `OpenMeteoClientTest` | `extreme.json` (valores que superan RN02) y `normal.json` (valores dentro de rango) |
+| `OpenMeteoClient` | `OpenMeteoTransportTest` | Servidor HTTP local que devuelve los mismos JSON inline |
 
-**Cómo ejecutarlos** (JUnit):
+**Cómo ejecutar los tests** (desde la raíz del proyecto):
 ```bash
-./mvnw test -Dtest=NominatimClientTest
-./mvnw test -Dtest=OsrmClientTest
-./mvnw test -Dtest=OpenMeteoClientTest
+./mvnw test -pl entregas-service -am \
+  -Dtest=NominatimClientTest,OsrmClientTest,OpenMeteoClientTest,OpenMeteoTransportTest \
+  -Dsurefire.failIfNoSpecifiedTests=false
 ```
-Los tests cargan los fixtures mediante `WireMock` (configurado en `src/test/java/.../WireMockConfig.java`). Cada fixture está versionado y referenciado en el **Decision Log** con la etiqueta `t44-mocks-v1.0`.
+Los resultados incluyen verificaciones de los códigos de error 422 y 503.
 ---
 
 ## 10. Registro de Decisiones (Decision Log) <a name="decision-log"></a>
 | Fecha | Decisión | Rationale | Stakeholder |
 |------|----------|-----------|-------------|
-| 2026‑10‑12 | Adoptar Nominatim, OSRM y Open‑Meteo como fuentes externas | Son servicios públicos sin necesidad de credenciales, alineados con la arquitectura vigente. | Arquitecto Backend |
-| 2026‑10‑15 | Definir umbrales críticos de clima (RN02) | Cumplir con los requisitos de bloqueo por clima extremo. | PO – Producto |
-| 2026‑10‑18 | Versionar mocks bajo tag `t44-mocks-v1.0` | Facilitar auditoría y reproducibilidad de pruebas. | Equipo de QA |
-| 2026‑10‑20 | Documentar política de timeout de 5 s y error 503 como abortar transacción | Garantizar que fallas externas impidan la escritura en la base de datos. | Equipo de Desarrollo |
+| 2026‑10‑12 | Adoptar Nominatim, OSRM y Open‑Meteo como proveedores | Son servicios públicos sin credenciales, alineados con arquitectura. | Arquitecto Backend |
+| 2026‑10‑15 | Definir umbrales críticos RN02 | Cumplir con requisitos de bloqueo por clima extremo. | PO – Producto |
+| 2026‑10‑18 | Usar fixtures JSON inline en tests (WireMock) | Facilitar auditoría y reproducibilidad sin archivos externos. | Equipo de QA |
+| 2026‑10‑20 | Documentar política de timeout y abort de transacción | Garantizar que fallas externas impidan escrituras. | Equipo de Desarrollo |
 ---
 
 ## 11. Checklist de Auditoría <a name="checklist"></a>
-- [ ] **Catálogo de APIs** incluye Nominatim, OSRM y Open‑Meteo con URL base, método, parámetros y encabezados.
-- [ ] **Endpoints** documentados con timeout (5 s) y códigos de error de negocio (422, 503).
+- [ ] **Catálogo de APIs** incluye Nominatim, OSRM y Open‑Meteo con URL base, método, parámetros y encabezados correctos.
+- [ ] **Endpoints** documentados con timeout (2 s / 5 s) y códigos de error de negocio (422, 503).
 - [ ] **Criterios climáticos (RN02)** listados y enlazados a `OpenMeteoClient`.
-- [ ] **Manejo de rate‑limits** descrito y configurado en `RateLimiter` (Redis).
-- [ ] **Gestión de fallas** refleja el comportamiento real del `PlanificacionService` (abort → no persistir).
-- [ ] **Fuentes geográficas** coincide con los servicios realmente consumidos (OSMF y Open‑Meteo).
-- [ ] **Mocks** utilizados en los tests (`src/test/resources/mocks/*`) están versionados y citados en el Decision Log.
-- [ ] **Decision Log** contiene fechas, descripciones y responsables para cada cambio relevante.
-- [ ] **Checklist** está marcado sólo cuando la evidencia está disponible (ej. logs de CI, artefactos de pruebas).
+- [ ] **Manejo de rate‑limits** describe solo las políticas externas de cada proveedor.
+- [ ] **Gestión de fallas** refleja el comportamiento real del `PlanificacionService` (abort → no persistir).
+- [ ] **Fuentes geográficas** coincide con los proveedores reales y sus licencias.
+- [ ] **Mocks** están representados por los tests unitarios y sus fixtures inline.
+- [ ] **Decision Log** contiene fechas, decisiones y responsables basados en código.
+- [ ] **Checklist** se marcará cuando la evidencia (logs CI, resultados de tests) esté disponible.
 - [ ] **Documentación** revisada y aprobada por Arquitecto Backend, QA y Seguridad.
 
 ---
 
-*Este documento está versionado bajo `docs/api_externas/T44_Documentation.md` y se actualiza con cada release mediante el tag `t44-vX.Y`.*
+*Este documento está versionado bajo `docs/api_externas/T44_Documentation.md` y se mantiene sincronizado con la rama `feature/t44-documentation`.*
