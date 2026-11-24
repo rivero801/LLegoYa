@@ -1,12 +1,14 @@
 package backend.llegoya.entregas.repository;
 
-import backend.llegoya.commons.exception.BusinessException;
-import backend.llegoya.entregas.entity.*;
-import backend.llegoya.entregas.entity.enums.EstadoEntrega;
-import backend.llegoya.entregas.entity.enums.EstadoParada;
-import backend.llegoya.entregas.entity.enums.EstadoVehiculo;
-import backend.llegoya.entregas.service.VehiculoService;
-import jakarta.persistence.EntityManager;
+import java.sql.SQLException;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,12 +20,19 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.SQLException;
-import java.time.LocalDateTime;
-import java.util.List;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.*;
+import backend.llegoya.commons.exception.BusinessException;
+import backend.llegoya.entregas.entity.Deposito;
+import backend.llegoya.entregas.entity.Direccion;
+import backend.llegoya.entregas.entity.Entrega;
+import backend.llegoya.entregas.entity.Estado;
+import backend.llegoya.entregas.entity.HistoricoEstadoEntrega;
+import backend.llegoya.entregas.entity.Parada;
+import backend.llegoya.entregas.entity.Vehiculo;
+import backend.llegoya.entregas.entity.enums.EstadoEntrega;
+import backend.llegoya.entregas.entity.enums.EstadoParada;
+import backend.llegoya.entregas.entity.enums.EstadoVehiculo;
+import backend.llegoya.entregas.service.VehiculoService;
+import jakarta.persistence.EntityManager;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Transactional

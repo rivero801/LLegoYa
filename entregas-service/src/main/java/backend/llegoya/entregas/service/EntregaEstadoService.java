@@ -97,12 +97,16 @@ public class EntregaEstadoService {
 
     private Entrega finalizar(Integer idEntrega, boolean requiereMantenimiento) {
         Entrega entrega = buscar(idEntrega);
+        if (entrega.getVehiculo() == null) {
+            throw transicionInvalida("No se puede finalizar la entrega porque no tiene un vehículo asignado.");
+        }
         Vehiculo vehiculo = bloquearVehiculo(entrega);
         HistoricoEstadoEntrega vigente = buscarEstadoVigente(idEntrega);
         if (!EstadoEntrega.EN_CURSO.name().equals(vigente.getEstado().getNombre())) {
             throw transicionInvalida("Solo se puede finalizar una entrega en estado EN_CURSO.");
         }
-        if (!EstadoVehiculo.EN_VIAJE.name().equals(vehiculo.getEstado().getNombre())) {
+        if (vehiculo.getEstado() == null
+                || !EstadoVehiculo.EN_VIAJE.name().equals(vehiculo.getEstado().getNombre())) {
             throw transicionInvalida("Solo se puede finalizar la entrega si el vehículo está EN_VIAJE.");
         }
         var paradas = paradaRepository.findByEntrega_IdEntregaOrderByOrdenAsc(idEntrega);
@@ -120,21 +124,19 @@ public class EntregaEstadoService {
             throw transicionInvalida("No se puede finalizar la entrega porque tiene paradas pendientes o sin resolver.");
         }
 
-        LocalDateTime ahora = LocalDateTime.now();
-        cambiarHistorial(entrega, vigente, EstadoEntrega.FINALIZADO, ahora);
-        entrega.setFechaFin(ahora);
-        String estadoVehiculo = requiereMantenimiento
+        Estado estadoFinalizado = buscarEstado(EstadoEntrega.FINALIZADO.name(), AMBITO_ENTREGA);
+        String nombreEstadoVehiculo = requiereMantenimiento
                 ? EstadoVehiculo.EN_MANTENIMIENTO.name() : EstadoVehiculo.DISPONIBLE.name();
-        vehiculo.setEstado(buscarEstado(estadoVehiculo, AMBITO_VEHICULO));
+        Estado estadoVehiculoDestino = buscarEstado(nombreEstadoVehiculo, AMBITO_VEHICULO);
+
+        LocalDateTime ahora = LocalDateTime.now();
+        cambiarHistorial(entrega, vigente, estadoFinalizado, ahora);
+        entrega.setFechaFin(ahora);
+        vehiculo.setEstado(estadoVehiculoDestino);
         vehiculoRepository.save(vehiculo);
         entregaRepository.save(entrega);
         reservas.liberarPorEntrega(idEntrega);
         return entrega;
-    }
-
-    private void cambiarHistorial(Entrega entrega, HistoricoEstadoEntrega vigente,
-                                  EstadoEntrega destino, LocalDateTime ahora) {
-        cambiarHistorial(entrega, vigente, buscarEstado(destino.name(), AMBITO_ENTREGA), ahora);
     }
 
     private void cambiarHistorial(Entrega entrega, HistoricoEstadoEntrega vigente,

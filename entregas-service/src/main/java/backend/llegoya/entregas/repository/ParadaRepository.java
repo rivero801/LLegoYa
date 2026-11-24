@@ -1,7 +1,9 @@
 package backend.llegoya.entregas.repository;
 
 import backend.llegoya.entregas.entity.Parada;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -11,6 +13,10 @@ import java.util.List;
 
 @Repository
 public interface ParadaRepository extends JpaRepository<Parada, Integer> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Parada p JOIN FETCH p.estado WHERE p.codParada = :codParada")
+    java.util.Optional<Parada> findByIdForUpdate(@Param("codParada") Integer codParada);
 
     @Query("""
         SELECT p FROM Parada p

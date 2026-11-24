@@ -191,7 +191,13 @@ public class VehiculoService {
     }
 
     private static String normalizarMatricula(String matricula) {
-        return matricula.trim().toUpperCase();
+        char[] letras = matricula.trim().toCharArray();
+        for (int i = 0; i < letras.length; i++) {
+            if (letras[i] >= 'a' && letras[i] <= 'z') {
+                letras[i] = (char) (letras[i] - 'a' + 'A');
+            }
+        }
+        return new String(letras);
     }
 
     private static BusinessException matriculaDuplicada(String matricula) {

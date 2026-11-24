@@ -285,9 +285,10 @@ Todos los comandos `PATCH` internos incluyen:
     "fechaIntento": "2026-11-20T15:10:00Z"
   }
   ```
+- `motivo` se normaliza con `trim` y admite entre 1 y 1000 caracteres. `fechaIntento` forma parte del payload idempotente y debe conservarse sin cambios en todos los reenvíos de la misma parada.
 - **Clave de idempotencia:** `codParada` (`X-Idempotency-Key: parada-{codParada}-fallo`).
 - **Reglas en `pedidos-service`:**
-  1. Si `codParada` ya fue procesada previamente: devuelve `200 OK` con el estado actual del pedido **sin incrementar** `cant_Intentos_Fallidos`.
+  1. Si `codParada` ya fue procesada con el mismo pedido, entrega, clave, motivo y `fechaIntento`: devuelve `200 OK` con el estado actual del pedido **sin incrementar** `cant_Intentos_Fallidos`. Si algún campo difiere, devuelve `409 Conflict` y conserva el comando aplicado.
   2. Si `codParada` es nueva y `estado == EN_RUTA`:
      - Incrementa `cant_Intentos_Fallidos = cant_Intentos_Fallidos + 1`.
      - Marca `codParada` como procesada.
@@ -350,9 +351,11 @@ Todos los comandos `PATCH` internos incluyen:
 3. **Solo cuando todos responden `200 OK`**, actualiza localmente `ENTREGA -> EN_CURSO` y `VEHICULO -> EN_VIAJE`.
 
 ### 3.3. Resolución de Parada (`PATCH /paradas/{id}/entrega` o `/fallo`)
-1. `entregas-service` verifica `PARADA == PENDIENTE` y `ENTREGA == EN_CURSO` (y `motivo` no vacío en caso de fallo).
-2. Invoca **primero** `PATCH /pedidos/{id}/entrega` o `PATCH /pedidos/{id}/intento-fallido` (con `codParada` como clave idempotente).
-3. **Solo tras recibir `200 OK`**, actualiza localmente `PARADA -> ENTREGADA` (o `FALLIDA`).
+1. `entregas-service` verifica `PARADA == PENDIENTE` y `ENTREGA == EN_CURSO` (y, para el fallo, motivo normalizado de hasta 1000 caracteres).
+2. Para `/fallo`, persiste en una transacción breve el motivo y `fechaIntento` originales. Libera la transacción antes de invocar Pedidos. Los reintentos usan la misma clave, motivo y fecha.
+3. Invoca `PATCH /pedidos/{id}/entrega` o `PATCH /pedidos/{id}/intento-fallido` (`X-Idempotency-Key: parada-{codParada}-fallo` para el fallo).
+4. **Solo tras recibir `2xx`**, actualiza localmente `PARADA -> ENTREGADA` (o `FALLIDA`) en otra transacción. Si Pedidos falla o vence el timeout, la parada permanece `PENDIENTE` con la intención original persistida y devuelve `503`.
+5. Un reintento ya confirmado con el mismo motivo devuelve `200` sin invocar Pedidos otra vez; un motivo distinto para una operación ya iniciada o confirmada devuelve `409`.
 
 ---
 

@@ -1,5 +1,7 @@
 package backend.llegoya.entregas.dto;
 
+import java.time.LocalDateTime;
+
 public record ParadaRutaDTO(
         Integer codParada,
         Integer orden,
@@ -7,5 +9,7 @@ public record ParadaRutaDTO(
         Integer idDireccion,
         String estado,
         Double distanciaTramoMetros,
-        Double duracionTramoSegundos
+        Double duracionTramoSegundos,
+        LocalDateTime fechaResolucion,
+        String motivoFallo
 ) {}

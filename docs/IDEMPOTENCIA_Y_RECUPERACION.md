@@ -40,7 +40,7 @@ Pedidos compara el identificador del pedido en la URL, el tipo, `idEntrega`, `co
 |---|---|
 | Primer comando válido para el pedido y su intento | Aplicar su transición y registrar el resultado antes de responder. |
 | Misma clave con el mismo contenido, ya aplicado | Reconocer el efecto sin volver a escribir historial ni contador. En el fallo, T04 exige devolver `200` con el estado y contador vigentes, incluso si el pedido cambió después. Entregas confirma su parada a partir de la respuesta al comando, aunque el estado vigente de Pedidos corresponda a un intento posterior. |
-| Misma clave con contenido diferente | Proponer `409`, conservar el registro original y derivar la discrepancia a revisión. El código de error queda pendiente de acuerdo. |
+| Misma clave con contenido diferente | Devolver `409 Conflict` y conservar el comando original. Para T32, Entregas persiste motivo normalizado y fecha UTC antes del envío; un reintento debe reenviar ambos valores sin regenerarlos. |
 | Éxito y fallo compiten por la misma parada | Solo una resolución puede confirmarse. La otra se rechaza con el conflicto acordado, incluso si llega con una clave distinta. |
 | Reenvío de inicio cuando el pedido ya salió de `EN_RUTA`, o confirmación de éxito desde otra parada sobre un pedido ya `ENTREGADO` | Requiere acuerdo con Pedidos. T04 contempla `200` para el inicio repetido en la misma entrega mientras sigue `EN_RUTA` y para un pedido ya entregado. La asociación histórica evita confirmar por accidente otro intento. |
 
@@ -51,10 +51,11 @@ Los nombres son conceptuales. Cada tabla y sus restricciones se implementarán e
 | Esquema y registro | Atributos mínimos | Responsabilidad y restricciones |
 |---|---|---|
 | `pedidos.comando_aplicado` | `tipo`, `codParada`, `nroPedido`, `idEntrega`, clave, contenido comparable, resultado y fecha de aplicación | Unicidad de `(codParada, tipo)`. Unicidad adicional de `codParada` para resultados finales de éxito o fallo. La relación con Pedido es local. Entrega y parada son referencias lógicas. |
+| `entregas.parada` (T32) | `motivo_intento_fallo`, `fecha_intento_fallo`, `motivo_fallo`, `fecha_resolucion` | V6 persiste el payload original aunque Pedidos no responda. Solo tras un `2xx` se copia el motivo a `motivo_fallo` y se establece el resultado `FALLIDA`; la fecha original se conserva para idempotencia y auditoría. |
 | `entregas.inicio_recorrido` | `idEntrega`, estado del inicio, fecha de creación y fecha de confirmación | Un solo inicio por entrega. Fija el conjunto de paradas a partir de los comandos de inicio creados en la misma transacción. La entrega se activa al confirmar todos. |
 | `entregas.comando_pendiente` | `idEntrega`, `codParada`, `nroPedido`, tipo, clave, payload original, correlación, fase, envíos usados, próxima ejecución, vencimiento del reclamo, versión del reclamo y último resultado | Unicidad por parada y tipo. Una sola intención de desenlace por parada. Las fases distinguen pendiente, en envío, confirmado y en revisión. El reclamo con vencimiento permite retomar trabajo tras un reinicio. |
 | `entregas.reserva_pedido_activa` | `nroPedido`, `idEntrega` | Un solo poseedor activo por pedido, con `nroPedido` único. El historial se conserva en las paradas aunque se libere la reserva. |
-| `entregas.reserva_vehiculo_activa` | `codMatricula`, `idEntrega` | Una reserva activa por matrícula, incluso mientras el vehículo figure `DISPONIBLE` y la entrega siga `PLANIFICADO`. |
+| `entregas.reserva_vehiculo_activa` | `codMatricula`, `idEntrega` | Una reserva activa por matrícula canónica, incluso mientras el vehículo figure `DISPONIBLE` y la entrega siga `PLANIFICADO`. PostgreSQL impide dos vehículos cuya matrícula sólo difiera en mayúsculas o espacios extremos. |
 
 **Límites transaccionales.** En Pedidos, bloquear la fila del pedido, consultar el registro de comandos y comprobar la asociación con el inicio de esa parada antes de aplicar una transición nueva. El registro de inicio permite identificar el intento vigente. Estado, historial, contador y registro se confirman juntos. En Entregas, una transacción crea la intención y otra registra la confirmación y el efecto local. Durante el inicio, se puede registrar cada confirmación por separado. La comprobación de que se recibieron todas y la activación se hacen bajo el mismo bloqueo local.
 
@@ -124,7 +125,7 @@ sequenceDiagram
 
 ### 4. Registro de intento fallido
 
-Con menos de tres fallos confirmados, Pedidos deja el pedido `PENDIENTE` para futura reprogramación. Entregas conserva la parada original como `FALLIDA`.
+Con menos de tres fallos confirmados, Pedidos deja el pedido `PENDIENTE` para futura reprogramación. Antes de llamar a Pedidos, Entregas confirma en una transacción breve el motivo normalizado y la fecha original; la llamada HTTP ocurre con esa transacción cerrada. Tras un `2xx`, una segunda transacción marca la parada `FALLIDA`. Si Pedidos falla o vence el timeout, la parada sigue `PENDIENTE` y el reintento reutiliza motivo y fecha.
 
 ```mermaid
 sequenceDiagram
@@ -132,11 +133,11 @@ sequenceDiagram
     participant E as Entregas
     participant P as Pedidos
     R->>E: PATCH de fallo con motivo
-    E->>E: Guardar intención y payload
+    E->>E: Persistir motivo y fecha originales; cerrar transacción
     E->>P: PATCH intento-fallido con clave de la parada
     P->>P: Confirmar incremento a uno o dos e historial PENDIENTE
     P-->>E: HTTP 200 con estado y contador
-    E->>E: Confirmar parada FALLIDA y comando
+    E->>E: Confirmar parada FALLIDA en una transacción local
     E-->>R: Fallo registrado
 ```
 
@@ -259,13 +260,13 @@ Pedidos bloquea la fila del agregado durante la aplicación del comando. La unic
 
 Tras consultar los proveedores, la planificación bloquea la fila del vehículo y revalida su estado, depósito y capacidad. En la misma transacción registra la entrega, sus paradas, su historial y las reservas, primero la matrícula y luego los pedidos por número ascendente. Cada inserción identifica su restricción con `ON CONFLICT ON CONSTRAINT`. Una colisión revierte la planificación entera y, después del rollback, devuelve el `409` contractual con `PEDIDO_YA_COMPROMETIDO` o `VEHICULO_NO_DISPONIBLE`. El cierre libera las reservas y confirma la entrega, el historial y el vehículo en una sola transacción.
 
-La migración V5 carga las reservas de las entregas con historial vigente `PLANIFICADO` o `EN_CURSO`, con el mismo criterio que la consulta de pedidos comprometidos de T28. También detecta las entregas iniciadas, sin fecha de fin y sin historial que el servicio considera activas para el vehículo. Si encuentra una de estas entregas, informa la cantidad y el menor `id_entrega` afectado y revierte V5 antes de cargar reservas. Una doble asignación en el historial vigente también revierte la migración.
+La migración V7 carga las reservas de las entregas con historial vigente `PLANIFICADO` o `EN_CURSO`, con el mismo criterio que la consulta de pedidos comprometidos de T28. Antes crea la unicidad canónica de `matricula_canonica(cod_matricula)` y rechaza matrículas heredadas equivalentes. También detecta las entregas iniciadas, sin fecha de fin y sin historial que el servicio considera activas para el vehículo. Si encuentra alguna inconsistencia, informa la cantidad y un identificador afectado y revierte V7 antes de cargar reservas. Una doble asignación en el historial vigente también revierte la migración.
 
 El inicio y el cierre usan el mismo bloqueo de vehículo antes de cambiar el estado local. El inicio vuelve a consultar el historial vigente después de notificar a Pedidos, para que una respuesta tardía no reactive una entrega ya finalizada.
 
 Pedidos puede aceptar una edición o cancelación mientras Entregas crea una reserva a partir de una lectura previa. Si un inicio confirma algunos pedidos antes de fallar, la entrega puede seguir `PLANIFICADO` con las reservas activas y algunos pedidos `EN_RUTA`. Resolver ambos casos requiere coordinación entre servicios y queda pendiente.
 
-### Saneamiento previo a V5
+### Saneamiento previo a V7
 
 1. Detener las instancias de Entregas que todavía escriben sin reservas y respaldar el esquema `entregas`.
 2. Identificar todas las entregas que activan el diagnóstico con esta consulta.
@@ -280,8 +281,20 @@ Pedidos puede aceptar una edición o cancelación mientras Entregas crea una res
    ORDER BY e.id_entrega;
    ```
 
-3. Contrastar cada registro con la evidencia operativa y acordar la corrección con el equipo responsable. Reconstruir el historial con un único estado vigente y reconciliar las fechas de la entrega y el estado del vehículo. Registrar `EN_CURSO` si el recorrido sigue abierto, o `FINALIZADO` y su fecha de fin si el cierre está confirmado. Resolver cualquier asignación duplicada de pedido o matrícula entre entregas activas.
-4. Volver a ejecutar la consulta. Una vez que devuelva cero filas y se hayan resuelto los duplicados, reintentar Flyway. Verificar que las reservas correspondan a las entregas activas antes de reanudar el tráfico.
+3. Identificar las matrículas equivalentes que bloquean el índice único canónico.
+
+   ```sql
+   SELECT translate(regexp_replace(cod_matricula COLLATE "C", '^[\x01-\x20]+|[\x01-\x20]+$', '', 'g'),
+                    'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') AS matricula_canonica,
+          array_agg(cod_matricula ORDER BY cod_matricula) AS matriculas
+   FROM entregas.vehiculo
+   GROUP BY 1
+   HAVING COUNT(*) > 1
+   ORDER BY matricula_canonica;
+   ```
+
+4. Contrastar cada registro con la evidencia operativa y acordar la corrección con el equipo responsable. Consolidar cada grupo de matrículas canónicas en un vehículo, actualizar sus referencias locales y recién entonces eliminar los registros redundantes. Reconstruir el historial con un único estado vigente y reconciliar las fechas de la entrega y el estado del vehículo. Registrar `EN_CURSO` si el recorrido sigue abierto, o `FINALIZADO` y su fecha de fin si el cierre está confirmado. Resolver cualquier asignación duplicada de pedido o matrícula entre entregas activas.
+5. Volver a ejecutar ambas consultas. Una vez que devuelvan cero filas y se hayan resuelto los duplicados, reintentar Flyway. Verificar que las reservas correspondan a las entregas activas antes de reanudar el tráfico.
 
 ## Responsabilidades y coordinación
 
@@ -291,7 +304,7 @@ Pedidos puede aceptar una edición o cancelación mientras Entregas crea una res
 | T18 | Implementar en Pedidos el fallo idempotente y el tercer fallo. Confirmar contador, historial y registro del comando en una transacción. |
 | T30 | Orquestar el inicio por parada, registrar el progreso y activar entrega y vehículo al confirmar todos los pedidos. |
 | T31 | Confirmar la entrega exitosa en Pedidos y resolver la parada en Entregas con reconocimiento de duplicados. |
-| T32 | Notificar el fallo desde Entregas, cerrar la parada tras el `200` y permitir reprogramar cuando el pedido siga `PENDIENTE` y RN07 lo permita. La reprogramación crea otra parada. |
+| T32 | Persistir motivo y fecha originales, notificar fuera de la transacción local y cerrar la parada tras el `2xx`. Una respuesta remota fallida conserva la parada `PENDIENTE` y su intención para reintentar. Permitir reprogramar cuando la entrega anterior esté cerrada, el pedido siga `PENDIENTE` y RN07 lo permita; la reprogramación crea otra parada y conserva la anterior. |
 | T34 | Garantizar reservas exclusivas de pedidos y vehículos, y verificar el rollback ante carreras. |
 | T35 | Despachar pendientes, mantener límites tras reinicios, recuperar reclamos vencidos y derivar a revisión los casos agotados o contradictorios. |
 
@@ -309,6 +322,7 @@ Usar PostgreSQL para verificar transacciones, carreras y unicidad. Para distingu
 | Segundo pedido sin confirmación después de iniciar el primero | Reanudar los comandos pendientes | Antes de reanudar, `PLANIFICADO` y `DISPONIBLE` con reservas. Al completar el segundo, activación única. |
 | Parada pendiente y pedido en ruta | Confirmar éxito | Pedido `ENTREGADO` y parada `ENTREGADA`, con un solo historial de transición. |
 | Parada pendiente y pedido en ruta con cero o un fallo | Registrar un fallo nuevo | Parada `FALLIDA`, pedido `PENDIENTE` e incremento de uno. |
+| Parada `FALLIDA` en una entrega `EN_CURSO` y pedido `PENDIENTE` | Cerrar la entrega y replanificar el pedido | La parada fallida sigue en el historial; la nueva entrega crea otra parada y la validación acepta el pedido sin una entrega activa anterior. |
 | Pedido en ruta con dos fallos y una tercera parada distinta | Registrar el tercer fallo y repetir el comando | Pedido `DEVUELTO`, contador `3` y tres paradas históricas. |
 | Pedido con comando de fallo aplicado y con estado posterior distinto | Reenviar contenido idéntico y luego probar contenido divergente con la misma clave | El duplicado devuelve el estado y contador vigentes sin escrituras nuevas. El contenido divergente recibe el conflicto acordado. |
 | Parada pendiente | Enviar duplicados en paralelo y repetir el ensayo con éxito y fallo en competencia | Un solo efecto para el duplicado. Un solo desenlace final en la segunda carrera. |

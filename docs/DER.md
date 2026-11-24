@@ -94,6 +94,10 @@ erDiagram
         Integer orden
         Double distancia_Tramo_Metros
         Double duracion_Tramo_Segundos
+        String motivo_Fallo
+        String motivo_Intento_Fallo
+        Instant fecha_Intento_Fallo
+        DateTime fecha_Resolucion
     }
 
     RESERVA_PEDIDO_ACTIVA {
@@ -130,7 +134,7 @@ erDiagram
 - `PARADA.nro_Pedido` no es único. Si Pedido y Entregas usan bases separadas, esta columna es una referencia lógica, no una clave foránea física entre bases.
 - Cada `PEDIDO` referencia exactamente una dirección de destino mediante `PEDIDO.id_Direccion`; una dirección puede ser destino de varios pedidos.
 - `PARADA.id_Direccion` registra la dirección de destino usada por ese intento y corresponde a `PEDIDO.id_Direccion`. Si Pedido y Entregas usan bases separadas, es una referencia lógica a una dirección propiedad de `pedidos-service`, no una clave foránea física entre bases.
-- `reserva_pedido_activa` usa `nro_pedido` como clave primaria y referencia la entrega que lo tiene asignado. La relación con `PEDIDO` es lógica entre servicios. `reserva_vehiculo_activa` usa `cod_matricula` como clave primaria y referencia el vehículo y su entrega. Cada fila representa una reserva en una entrega `PLANIFICADO` o `EN_CURSO`. Al finalizar, se eliminan las reservas y el historial de asignaciones se conserva en las entregas y paradas.
+- `reserva_pedido_activa` usa `nro_pedido` como clave primaria y referencia la entrega que lo tiene asignado. La relación con `PEDIDO` es lógica entre servicios. `vehiculo` tiene unicidad sobre `matricula_canonica(cod_matricula)`, por lo que `reserva_vehiculo_activa` usa una matrícula canónicamente única como clave primaria y referencia el vehículo y su entrega. Cada fila representa una reserva en una entrega `PLANIFICADO` o `EN_CURSO`. Al finalizar, se eliminan las reservas y el historial de asignaciones se conserva en las entregas y paradas.
 - `cant_Intentos_Fallidos` cuenta resultados fallidos confirmados, no el número total de paradas. Una misma operación repetida no debe incrementar el contador dos veces.
 
 ## Ejemplo de tres intentos conservados

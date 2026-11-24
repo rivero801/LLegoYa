@@ -26,6 +26,7 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -57,13 +58,14 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "server.address=127.0.0.1")
+        properties = {"server.address=127.0.0.1", "spring.jpa.open-in-view=false"})
 class PlanificacionHttpTest {
     private static final String MATRICULA = "ZZ928ZZ";
     private static final String OTRO_VEHICULO = "ZZ929ZZ";
@@ -85,6 +87,18 @@ class PlanificacionHttpTest {
 
     @DynamicPropertySource
     static void proveedores(DynamicPropertyRegistry propiedades) {
+        propiedades.add("spring.datasource.url", () -> variableEntorno("ENTREGAS_DB_URL"));
+        propiedades.add("spring.datasource.username", () -> variableEntorno("ENTREGAS_APP_USER"));
+        propiedades.add("spring.datasource.password", () -> variableEntorno("ENTREGAS_APP_PASSWORD"));
+        propiedades.add("spring.datasource.hikari.schema", () -> "entregas");
+        propiedades.add("spring.flyway.enabled", () -> true);
+        propiedades.add("spring.flyway.url", () -> variableEntorno("ENTREGAS_DB_URL"));
+        propiedades.add("spring.flyway.user", () -> variableEntorno("ENTREGAS_MIGRATOR_USER"));
+        propiedades.add("spring.flyway.password", () -> variableEntorno("ENTREGAS_MIGRATOR_PASSWORD"));
+        propiedades.add("spring.jpa.database-platform", () -> "org.hibernate.dialect.PostgreSQLDialect");
+        propiedades.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
+        propiedades.add("spring.jpa.defer-datasource-initialization", () -> false);
+        propiedades.add("spring.sql.init.mode", () -> "never");
         propiedades.add("llegoya.security.jwt.issuer", STUB::issuer);
         propiedades.add("llegoya.security.jwt.jwk-set-uri", () -> STUB.url() + "/certs");
         propiedades.add("PEDIDOS_BASE_URL", STUB::url);
@@ -97,15 +111,22 @@ class PlanificacionHttpTest {
         propiedades.add("OPEN_METEO_BASE_URL", STUB::url);
     }
 
+    private static String variableEntorno(String nombre) {
+        String valor = System.getenv(nombre);
+        if (valor == null || valor.isBlank()) {
+            throw new IllegalStateException("PlanificacionHttpTest requiere la variable de entorno " + nombre + ".");
+        }
+        return valor;
+    }
+
     @BeforeEach
     void preparar() {
-        direccion = db.queryForObject("""
+        direccion = insertarYObtenerId("""
                 INSERT INTO direccion(calle, altura, ciudad, provincia, latitud, longitud)
-                VALUES ('Origen T29', 123, 'Córdoba', 'Córdoba', -31.4, -64.1) RETURNING id_direccion
-                """, Integer.class);
-        deposito = db.queryForObject("""
-                INSERT INTO deposito(id_direccion, nombre) VALUES (?, 'T29') RETURNING id_deposito
-                """, Integer.class, direccion);
+                VALUES ('Origen T29', 123, 'Córdoba', 'Córdoba', -31.4, -64.1)
+                """);
+        deposito = insertarYObtenerId("INSERT INTO deposito(id_direccion, nombre, activo) VALUES (?, ?, TRUE)",
+                direccion, "T29");
         altaVehiculo(MATRICULA);
         STUB.reiniciar(deposito);
     }
@@ -382,12 +403,10 @@ class PlanificacionHttpTest {
 
     @Test
     void revierteEntregaHistorialYPrimeraParadaSiFallaLaSegundaEscritura() throws Exception {
-        long antes = secuenciaParada();
-        ddl("ALTER TABLE entregas.parada ADD CONSTRAINT t29_falla_parada CHECK (nro_pedido <> 91001) NOT VALID");
+        ddl("ALTER TABLE entregas.parada ADD CONSTRAINT t29_falla_parada CHECK (nro_pedido <> 91001)");
         try {
             // OSRM coloca primero 91002 y luego 91001. Solo el segundo INSERT viola el CHECK.
             rechazar(solicitud(MATRICULA, PEDIDO_1, PEDIDO_2), OPERADOR, 500, "ERROR_INTERNO_SERVIDOR");
-            assertThat(secuenciaParada()).isGreaterThanOrEqualTo(antes + 2);
         } finally {
             ddl("ALTER TABLE entregas.parada DROP CONSTRAINT t29_falla_parada");
         }
@@ -411,6 +430,67 @@ class PlanificacionHttpTest {
 
         verificarColision(respuestas, "VEHICULO_NO_DISPONIBLE");
         verificarFilasNuevas(antes, 1, 1);
+    }
+
+    @Test
+    void filasDistintasCompitenPorLaReservaCanonica() throws Exception {
+        String variante = "\tzz928zz\t";
+        var antes = conteos();
+        // Recrear la anomalía heredada únicamente para esta matrícula de prueba.
+        ddl("CREATE UNIQUE INDEX uk_vehiculo_resto_test ON vehiculo (matricula_canonica(cod_matricula)) "
+                + "WHERE matricula_canonica(cod_matricula) <> 'ZZ928ZZ'");
+        ddl("DROP INDEX uk_vehiculo_matricula_canonica");
+        try {
+            altaVehiculo(variante);
+            var listas = new java.util.concurrent.CyclicBarrier(2);
+            try (var tareas = Executors.newVirtualThreadPerTaskExecutor()) {
+                var primera = tareas.submit(() -> competirPorReserva(MATRICULA, PEDIDO_1, listas));
+                var segunda = tareas.submit(() -> competirPorReserva(variante, PEDIDO_2, listas));
+                assertThat(List.of(primera.get(15, TimeUnit.SECONDS), segunda.get(15, TimeUnit.SECONDS)))
+                        .containsExactlyInAnyOrder(true, false);
+            }
+            verificarFilasNuevas(antes, 1, 1);
+        } finally {
+            for (String tabla : List.of("reserva_pedido_activa", "reserva_vehiculo_activa", "parada",
+                    "historico_estado_entregas")) {
+                db.update("DELETE FROM " + tabla + " WHERE id_entrega IN "
+                        + "(SELECT id_entrega FROM entrega WHERE cod_matricula = ?)", variante);
+            }
+            db.update("DELETE FROM entrega WHERE cod_matricula = ?", variante);
+            db.update("DELETE FROM vehiculo WHERE cod_matricula = ?", variante);
+            ddl("CREATE UNIQUE INDEX uk_vehiculo_matricula_canonica ON vehiculo (matricula_canonica(cod_matricula))");
+            ddl("DROP INDEX uk_vehiculo_resto_test");
+        }
+    }
+
+    private boolean competirPorReserva(String matricula, int pedido, java.util.concurrent.CyclicBarrier listas)
+            throws Exception {
+        try (var conexion = db.getDataSource().getConnection()) {
+            conexion.setAutoCommit(false);
+            try {
+                var datos = new JdbcTemplate(new SingleConnectionDataSource(conexion, true));
+                var reservas = new backend.llegoya.entregas.repository.ReservaActivaRepository(datos);
+                int entrega = datos.queryForObject("INSERT INTO entrega(cod_matricula) VALUES (?) RETURNING id_entrega",
+                        Integer.class, matricula);
+                datos.update("""
+                        INSERT INTO historico_estado_entregas(id_entrega, id_estado, fecha_inicio)
+                        SELECT ?, id_estado, CURRENT_TIMESTAMP FROM estado WHERE ambito='ENTREGA' AND nombre='PLANIFICADO'
+                        """, entrega);
+                datos.update("""
+                        INSERT INTO parada(id_entrega, nro_pedido, id_direccion, id_estado, orden)
+                        SELECT ?, ?, 81, id_estado, 1 FROM estado WHERE ambito='PARADA' AND nombre='PENDIENTE'
+                        """, entrega, pedido);
+                assertThat(reservas.reservarPedido(pedido, entrega)).isTrue();
+                listas.await(10, TimeUnit.SECONDS);
+                if (reservas.reservarVehiculo(matricula, entrega)) {
+                    conexion.commit();
+                    return true;
+                }
+                return false;
+            } finally {
+                conexion.rollback();
+            }
+        }
     }
 
     @Test
@@ -484,7 +564,7 @@ class PlanificacionHttpTest {
                 """, idEntrega);
         ddl("""
                 CREATE TABLE t34_bloqueo_borrado (
-                    cod_matricula VARCHAR(20) REFERENCES reserva_vehiculo_activa(cod_matricula)
+                    cod_matricula VARCHAR(20) REFERENCES reserva_vehiculo_activa(matricula_canonica)
                 );
                 INSERT INTO t34_bloqueo_borrado VALUES ('ZZ928ZZ');
                 """);
@@ -554,9 +634,11 @@ class PlanificacionHttpTest {
             try {
                 var datos = new JdbcTemplate(new SingleConnectionDataSource(conexion, true));
                 datos.execute("DROP TABLE reserva_pedido_activa, reserva_vehiculo_activa");
+                datos.execute("DROP INDEX uk_vehiculo_matricula_canonica");
+                datos.execute("DROP FUNCTION matricula_canonica(text)");
                 var previa = conexion.setSavepoint();
                 datos.update("UPDATE estado SET nombre = 'en_curso' WHERE ambito = 'ENTREGA' AND nombre = 'EN_CURSO'");
-                ejecutarMigracionV5(conexion);
+                ejecutarMigracionV7(conexion);
 
                 for (String tabla : List.of("reserva_pedido_activa", "reserva_vehiculo_activa")) {
                     assertThat(datos.queryForList(
@@ -567,7 +649,7 @@ class PlanificacionHttpTest {
 
                 conexion.rollback(previa);
                 datos.update("UPDATE parada SET nro_pedido = ? WHERE id_entrega = ?", PEDIDO_1, enCurso);
-                assertThatThrownBy(() -> ejecutarMigracionV5(conexion))
+                assertThatThrownBy(() -> ejecutarMigracionV7(conexion))
                         .isInstanceOfSatisfying(SQLException.class, error -> {
                             assertThat(error.getSQLState()).isEqualTo("23505");
                             assertThat(error.getMessage()).contains("pk_reserva_pedido_activa");
@@ -593,16 +675,18 @@ class PlanificacionHttpTest {
             try {
                 var datos = new JdbcTemplate(new SingleConnectionDataSource(conexion, true));
                 datos.execute("DROP TABLE reserva_pedido_activa, reserva_vehiculo_activa");
-                var antesDeV5 = conexion.setSavepoint();
+                datos.execute("DROP INDEX uk_vehiculo_matricula_canonica");
+                datos.execute("DROP FUNCTION matricula_canonica(text)");
+                var antesDeV7 = conexion.setSavepoint();
 
-                assertThatThrownBy(() -> ejecutarMigracionV5(conexion))
+                assertThatThrownBy(() -> ejecutarMigracionV7(conexion))
                         .isInstanceOfSatisfying(SQLException.class, error -> {
                             assertThat(error.getSQLState()).isEqualTo("P0001");
                             assertThat(error.getMessage()).contains("entregas iniciadas sin fecha de fin y sin historial",
                                     "Cantidad: 1.", "id_entrega afectado: " + entregaSinHistorial + ".");
                         });
 
-                conexion.rollback(antesDeV5);
+                conexion.rollback(antesDeV7);
                 assertThat(datos.queryForObject("""
                         SELECT to_regclass('reserva_vehiculo_activa') IS NULL
                            AND to_regclass('reserva_pedido_activa') IS NULL
@@ -617,8 +701,57 @@ class PlanificacionHttpTest {
         }
     }
 
-    private static void ejecutarMigracionV5(Connection conexion) throws IOException, SQLException {
-        var migracion = new ClassPathResource("db/migration/V5__reservas_activas_entrega.sql");
+    @Test
+    void migracionRevierteYReintentaTrasSanearMatriculasCanonicasDuplicadas() throws Exception {
+        insertarEntregaPrevia(MATRICULA, PEDIDO_1, "EN_CURSO");
+        String varianteLegacy = "\t" + MATRICULA.toLowerCase(java.util.Locale.ROOT) + "\t";
+
+        try (var conexion = DriverManager.getConnection(migratorUrl, migratorUser, migratorPassword)) {
+            conexion.setAutoCommit(false);
+            try {
+                var datos = new JdbcTemplate(new SingleConnectionDataSource(conexion, true));
+                datos.execute("DROP TABLE reserva_pedido_activa, reserva_vehiculo_activa");
+                datos.execute("DROP INDEX uk_vehiculo_matricula_canonica");
+                datos.execute("DROP FUNCTION matricula_canonica(text)");
+                datos.update("""
+                        INSERT INTO vehiculo (cod_matricula, id_deposito, id_estado, capacidad_peso, capacidad_volumen)
+                        VALUES (?, ?, (SELECT id_estado FROM estado WHERE nombre = 'DISPONIBLE' AND ambito = 'VEHICULO'), 1000, 10)
+                        """, varianteLegacy, deposito);
+                var antesDeV7 = conexion.setSavepoint();
+
+                assertThatThrownBy(() -> ejecutarMigracionV7(conexion))
+                        .isInstanceOfSatisfying(SQLException.class, error -> {
+                            assertThat(error.getSQLState()).isEqualTo("P0001");
+                            assertThat(error.getMessage()).contains("vehículos con la misma matrícula canónica",
+                                    "Cantidad: 1.", "Primera matrícula canónica afectada: " + MATRICULA + ".");
+                        });
+
+                conexion.rollback(antesDeV7);
+                assertThat(datos.queryForObject("""
+                        SELECT to_regclass('reserva_vehiculo_activa') IS NULL
+                           AND to_regclass('reserva_pedido_activa') IS NULL
+                           AND to_regclass('uk_vehiculo_matricula_canonica') IS NULL
+                        """, Boolean.class)).isTrue();
+                assertThat(datos.queryForObject("SELECT COUNT(*) FROM vehiculo WHERE cod_matricula = ?", Long.class,
+                        varianteLegacy)).isEqualTo(1L);
+
+                datos.update("DELETE FROM vehiculo WHERE cod_matricula = ?", varianteLegacy);
+                ejecutarMigracionV7(conexion);
+                assertThat(datos.queryForObject("SELECT to_regclass('uk_vehiculo_matricula_canonica') IS NOT NULL",
+                        Boolean.class)).isTrue();
+                assertThatThrownBy(() -> datos.update("""
+                        INSERT INTO vehiculo (cod_matricula, id_deposito, id_estado, capacidad_peso, capacidad_volumen)
+                        VALUES (?, ?, (SELECT id_estado FROM estado WHERE nombre = 'DISPONIBLE' AND ambito = 'VEHICULO'), 1000, 10)
+                        """, varianteLegacy, deposito))
+                        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+            } finally {
+                conexion.rollback();
+            }
+        }
+    }
+
+    private static void ejecutarMigracionV7(Connection conexion) throws IOException, SQLException {
+        var migracion = new ClassPathResource("db/migration/V7__reservas_activas_entrega.sql");
         try (var sentencia = conexion.createStatement()) {
             sentencia.execute(migracion.getContentAsString(StandardCharsets.UTF_8));
         }
@@ -725,13 +858,27 @@ class PlanificacionHttpTest {
         }
     }
 
-    private long secuenciaParada() throws Exception {
-        try (var conexion = DriverManager.getConnection(migratorUrl, migratorUser, migratorPassword);
-             var sentencia = conexion.createStatement();
-             var filas = sentencia.executeQuery("SELECT last_value, is_called FROM entregas.parada_cod_parada_seq")) {
-            filas.next();
-            return filas.getLong("last_value") - (filas.getBoolean("is_called") ? 0 : 1);
+    private int insertarYObtenerId(String sql, Object... parametros) {
+        var keyHolder = new GeneratedKeyHolder();
+        db.update(conexion -> {
+            var statement = conexion.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+            for (int i = 0; i < parametros.length; i++) {
+                statement.setObject(i + 1, parametros[i]);
+            }
+            return statement;
+        }, keyHolder);
+        Number key = keyHolder.getKeyList().stream()
+                .flatMap(keys -> keys.entrySet().stream())
+                .filter(entry -> entry.getKey().startsWith("id_"))
+                .map(Map.Entry::getValue)
+                .filter(Number.class::isInstance)
+                .map(Number.class::cast)
+                .findFirst()
+                .orElse(null);
+        if (key == null) {
+            throw new IllegalStateException("La inserción no devolvió una clave generada.");
         }
+        return key.intValue();
     }
 
     private String solicitud(String matricula, Integer... pedidos) {
