@@ -22,7 +22,7 @@ Este documento define los roles configurados en Keycloak, las reglas de autoriza
 | Rol | Descripción | Alcance |
 | :--- | :--- | :--- |
 | **`OPERADOR_LOGISTICO`** | Gestiona pedidos, depósitos, vehículos y planificación de entregas. | Endpoints administrativos y de planificación en `pedidos-service` y `entregas-service`. |
-| **`REPARTIDOR`** | Ejecuta los despachos asignados en campo. | Consulta de entregas asignadas/ruta/paradas, inicio de entrega, resolución de paradas y cierre de entrega. |
+| **`REPARTIDOR`** | Registra en campo el inicio y los resultados de las entregas. | Consulta de entregas/ruta/paradas, inicio, resolución de paradas y cierre. El modelo actual no vincula una entrega a un repartidor individual. |
 | **`ADMINISTRADOR`** | Administra usuarios y asignación de roles en Keycloak. | Gestión de identidades y accesos en Keycloak. |
 | **`INTERNAL_SERVICE`** | Cuenta técnica (*Client Credentials* de Keycloak) utilizada por los microservicios. | Invocación de endpoints internos entre `entregas-service` y `pedidos-service`. |
 

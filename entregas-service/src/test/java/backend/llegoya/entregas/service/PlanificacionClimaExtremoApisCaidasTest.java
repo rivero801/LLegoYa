@@ -129,7 +129,7 @@ class PlanificacionClimaExtremoApisCaidasTest {
 
         var respuestaEsperada = new EntregaPlanificadaResponseDTO(
                 10, ID_DEPOSITO, MATRICULA, "PLANIFICADO", Instant.now(), List.of());
-        when(persistencia.crear(eq(MATRICULA), eq(ID_DEPOSITO), any(RutaPlanificada.class), any()))
+        when(persistencia.crear(any(ResultadoValidacionPlanificacion.class), any(RutaPlanificada.class), any()))
                 .thenReturn(respuestaEsperada);
 
         EntregaPlanificadaResponseDTO resultado = service.planificar(solicitud);
@@ -144,7 +144,7 @@ class PlanificacionClimaExtremoApisCaidasTest {
         verify(clima).verificarApto(eq(COORD_DESTINO), any(Duration.class));
         assertThat(captor.getValue().toSeconds()).isEqualTo(400); // 400s de duración
 
-        verify(persistencia).crear(eq(MATRICULA), eq(ID_DEPOSITO), any(RutaPlanificada.class), any());
+        verify(persistencia).crear(any(ResultadoValidacionPlanificacion.class), any(RutaPlanificada.class), any());
     }
 
     // =========================================================================

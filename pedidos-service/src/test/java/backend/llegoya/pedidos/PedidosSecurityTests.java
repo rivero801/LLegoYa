@@ -126,7 +126,8 @@ class PedidosSecurityTests {
                 .andExpect(jsonPath("$.code").value("ACCESO_DENEGADO"));
         assertThat(CorrelationIdContext.getCurrent()).isNull();
         assertAccess("GET", "/actuator/health", "operator", 403);
-        assertAccess("GET", "/v3/api-docs", "operator", 403);
+        mvc.perform(request(HttpMethod.GET, "/v3/api-docs").header("Authorization", "Bearer operator"))
+                .andExpect(status().is2xxSuccessful());
     }
 
     @Test

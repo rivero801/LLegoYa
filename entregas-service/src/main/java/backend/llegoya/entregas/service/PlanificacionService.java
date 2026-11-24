@@ -4,6 +4,7 @@ import backend.llegoya.commons.dto.DireccionDTO;
 import backend.llegoya.commons.dto.EntregaPlanificadaResponseDTO;
 import backend.llegoya.commons.dto.PedidoResumenDTO;
 import backend.llegoya.commons.dto.PlanificarEntregaRequestDTO;
+import backend.llegoya.commons.exception.ConflictException;
 import backend.llegoya.commons.exception.ExternalServiceUnavailableException;
 import backend.llegoya.entregas.entity.Direccion;
 import backend.llegoya.entregas.geocoding.Coordenadas;
@@ -47,8 +48,11 @@ public class PlanificacionService {
         ordenados.forEach(destino -> puntosClimaticos.add(destino.coordenadas()));
         puntosClimaticos.forEach(punto -> clima.verificarApto(punto, ventana));
 
-        return persistencia.crear(validada.vehiculo().getCodMatricula(), validada.deposito().getIdDeposito(),
-                ruta, ordenados);
+        try {
+            return persistencia.crear(validada, ruta, ordenados);
+        } catch (PlanificacionPersistencia.ColisionReserva colision) {
+            throw new ConflictException(colision.codigo, colision.getMessage(), colision);
+        }
     }
 
     private Destino resolverDestino(PedidoResumenDTO pedido) {

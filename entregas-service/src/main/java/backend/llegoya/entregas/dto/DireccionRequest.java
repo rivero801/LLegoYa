@@ -1,11 +1,13 @@
 package backend.llegoya.entregas.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 
+@Schema(description = "Dirección postal y coordenadas de un depósito.")
 public record DireccionRequest(
         @NotBlank String calle,
         @NotNull @Positive Integer altura,

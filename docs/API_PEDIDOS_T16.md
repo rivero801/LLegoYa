@@ -16,6 +16,6 @@ El servicio vuelve a comprobar el estado dentro de la transacción de escritura,
 
 La cancelación también usa bloqueo pesimista para impedir que dos transiciones concurrentes creen más de un estado vigente.
 
-## Limitación de pedidos planificados
+## Pedidos incluidos en una entrega planificada
 
-El contrato de estados también prohíbe cancelar un pedido ya reservado por una entrega `PLANIFICADO`. En ese estado, el pedido todavía figura como `PENDIENTE`. El servicio de Pedidos no cuenta actualmente con un endpoint de Entregas para consultar esa asignación, por lo que este módulo aplica la regla del alcance T16 sobre el estado registrado del pedido y rechaza estados distintos de `PENDIENTE`. La verificación de reservas entre servicios requiere un contrato y una tarea de integración propios.
+Pedidos comprueba el estado comercial vigente, pero no consulta si Entregas ya creó una parada para ese pedido. Por eso, un pedido que está en una entrega `PLANIFICADO` todavía puede modificarse o cancelarse mientras su estado comercial siga `PENDIENTE`. La planificación vuelve a validar los datos al crear una entrega; los cambios posteriores a la planificación no se sincronizan automáticamente entre servicios.

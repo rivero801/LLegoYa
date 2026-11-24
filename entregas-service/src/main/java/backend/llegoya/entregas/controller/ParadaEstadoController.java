@@ -3,9 +3,12 @@ package backend.llegoya.entregas.controller;
 import backend.llegoya.entregas.dto.RegistrarFalloParadaRequest;
 import backend.llegoya.entregas.dto.ParadaConsultaDTO;
 import backend.llegoya.entregas.service.ParadaEstadoService;
+import backend.llegoya.entregas.openapi.StandardApiErrors;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -18,6 +21,9 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 
 @RestController
 @RequestMapping("/paradas")
+@Tag(name = "Paradas", description = "Registro de resultados de entrega")
+@SecurityRequirement(name = "BearerAuth")
+@StandardApiErrors
 public class ParadaEstadoController {
     private final ParadaEstadoService paradaEstadoService;
 
