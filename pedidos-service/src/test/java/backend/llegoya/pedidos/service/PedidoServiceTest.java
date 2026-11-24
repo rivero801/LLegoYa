@@ -21,9 +21,10 @@ import static org.mockito.Mockito.when;
 
 class PedidoServiceTest {
     private final PedidoRepository pedidoRepository = mock(PedidoRepository.class);
+    private final PendingOperacionService pendingOperacionService = mock(PendingOperacionService.class);
     private final PedidoService service = new PedidoService(
             pedidoRepository, mock(HistoricoEstadoPedidoRepository.class),
-            mock(DepositoClient.class), mock(PedidoWriter.class));
+            mock(DepositoClient.class), mock(PedidoWriter.class), pendingOperacionService);
 
     @Test
     void consultaPorLoteConservaOrdenYDevuelveElContratoDeResumen() {

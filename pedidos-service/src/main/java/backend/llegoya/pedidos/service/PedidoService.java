@@ -12,6 +12,7 @@ import backend.llegoya.pedidos.api.PedidoCreadoResponse;
 import backend.llegoya.pedidos.api.PedidoResponse;
 import backend.llegoya.pedidos.api.HistorialEstadoPedidoResponse;
 import backend.llegoya.pedidos.api.SeguimientoPedidoResponse;
+import backend.llegoya.pedidos.service.PendingOperacionService;
 import backend.llegoya.pedidos.client.DepositoClient;
 import backend.llegoya.pedidos.entity.Pedido;
 import backend.llegoya.pedidos.repository.PedidoRepository;
@@ -35,14 +36,18 @@ public class PedidoService {
     private final DepositoClient depositoClient;
     private final PedidoWriter pedidoWriter;
 
+    private final PendingOperacionService pendingOperacionService;
+
     public PedidoService(PedidoRepository pedidoRepository,
                          HistoricoEstadoPedidoRepository historicoEstadoPedidoRepository,
                          DepositoClient depositoClient,
-                         PedidoWriter pedidoWriter) {
+                         PedidoWriter pedidoWriter,
+                         PendingOperacionService pendingOperacionService) {
         this.pedidoRepository = pedidoRepository;
         this.historicoEstadoPedidoRepository = historicoEstadoPedidoRepository;
         this.depositoClient = depositoClient;
         this.pedidoWriter = pedidoWriter;
+        this.pendingOperacionService = pendingOperacionService;
     }
 
     public PedidoCreadoResponse crear(CrearPedidoRequest request) {

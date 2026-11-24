@@ -1,0 +1,138 @@
+[33m9aef6[m[33m ([m[1;31morigin/feature/T35-persist-retry2[m[33m, [m[1;32mrevisar_t33_merge_request_40[m[33m, [m[1;32mfeature/T35-persist-retry-old[m[33m)[m Merge branch 'feature-T32-registrar-fallo-y-reprogramacion' into 'main'
+[33m4c461[m Merge branch 't20-fix-desempate-historial-pedidos' into 'main'
+[33mcc911[m Merge branch 'feature/T36-docker-compose-integral' into 'main'
+[33m5750a[m[33m ([m[1;31morigin/feature-T32-registrar-fallo-y-reprogramacion[m[33m, [m[1;32mfeature-T32-registrar-fallo-y-reprogramacion[m[33m)[m chore(t32): resolver conflicto con main en EntregasRepositoryTests
+[33m435e0[m docs(T36): documentar requisitos de PostgreSQL y servidor simulado en PlanificacionHttpTest
+[33m52a39[m[33m ([m[1;31morigin/t20-fix-desempate-historial-pedidos[m[33m)[m T20 fix: desempatar el historial descendente de pedidos por identificador
+[33md918c[m feature-T32-registrar-fallo-y-reprogramacion_correccion_3
+[33m3a9ce[m[33m ([m[1;31morigin/feature/T36-docker-compose-integral[m[33m, [m[1;32mmr_36_review[m[33m, [m[1;32mmr_36_remote[m[33m)[m fix(T36): resolver observaciones de reproducibilidad, permisos y seguridad
+[33m387fb[m Merge branch 't39-tests-recursos-paradas' into 'main'
+[33m244da[m feature-T32-registrar-fallo-y-reprogramacion_correccion_2
+[33me5622[m Merge remote-tracking branch 'origin/main' into feature/T36-docker-compose-integral
+[33mdc0fd[m Merge branch 't40-tests-clima-apis' into 'main'
+[33m08fa0[m[33m ([m[1;31morigin/t40-tests-clima-apis[m[33m)[m test(entregas): ampliar cobertura de clima extremo y APIs externas (T40)
+[33mae744[m feature-T32-registrar-fallo-y-reprogramacion_correccion
+[33m10d3f[m[33m ([m[1;31morigin/t39-tests-recursos-paradas[m[33m)[m T39 test: integrar main y reforzar historial y pruebas de repositorio
+[33mf4f01[m feat(T36): agregar Dockerfiles multi-stage y docker-compose integral
+[33m7a3f8[m[33m ([m[1;32mmr35_updated[m[33m)[m feature-T32-registrar-fallo-y-reprogramacion_1
+[33mb271c[m Merge branch 'feature-T31-registrar-tarea-exitosa' into 'main'
+[33mc0921[m[33m ([m[1;32mmr34_updated[m[33m)[m feature-T31-registrar-tarea-exitosa_1
+[33mbbceb[m test(entregas): ampliar cobertura de recursos y paradas y corregir matrícula canónica (T39)
+[33m969d1[m Merge branch 'feature-T30-cierre-entrega-liberacion-vehiculo' into 'main'
+[33m4caee[m[33m ([m[1;32mmr32_updated[m[33m)[m feature-T30-cierre-entrega-correccion
+[33me36ad[m[33m ([m[1;31morigin/feature-T30-cierre-entrega-liberacion-vehiculo[m[33m, [m[1;32mmr32_MR32_temp[m[33m)[m feature-T30-cierre-entrega
+[33md0f63[m[33m ([m[1;32mrevisar_mr_36[m[33m, [m[1;32mmr32_iniciar_recorrido[m[33m)[m Merge branch 't29' into 'main'
+[33mefd09[m feat(entregas): implementar planificación integral y persistencia transaccional (T29)
+[33m47c51[m[33m ([m[1;31morigin/t29[m[33m)[m Resolve stash conflicts for T29, keep main versions
+[33m422a5[m Merge branch 't28-validaciones-capacidad' into 'main'
+[33m892e9[m fix(entregas): validar contrato de Pedidos y puertos del cliente técnico (T28)
+[33m6583b[m[33m ([m[1;31morigin/t28-validaciones-capacidad[m[33m)[m fix(entregas): endurecer validaciones de planificacion
+[33m46a2a[m T28 test: ejercitar consultas JPQL de vehiculo y pedidos activos en repositorio
+[33m671a0[m T28 feat: implementar validaciones de elegibilidad y capacidad para planificacion
+[33m3e39a[m Merge branch 't27-open-meteo' into 'main'
+[33md035e[m fix(entregas): corregir cobertura temporal y validación de Open-Meteo (T27)
+[33m48e1a[m[33m ([m[1;31morigin/t27-open-meteo[m[33m)[m Fix validation mapping, add WMO 97 support, handle out-of-range timestamps as incomplete
+[33m3cd93[m Fix OpenMeteoClient validation to correctly throw VALORES_INVALIDOS for structural issues
+[33mee8af[m T27 feat: bloquear planificación ante clima adverso
+[33mcdb34[m T27 feat: aplicar umbrales RN02 al pronóstico
+[33md8010[m T27 feat: agregar cliente Open-Meteo con timeouts y validación
+[33mc45cc[m Merge branch 'feature/t26-osrm' into 'main'
+[33m61e22[m[33m ([m[1;31morigin/feature/t26-osrm[m[33m)[m Merge remote-tracking branch 'origin/main' into feature/t26-osrm
+[33m4c184[m Merge branch 'feature/t25-nominatim-actualizado' into 'main'
+[33m5659f[m fix(entregas): validar configuracion de Nominatim
+[33m59179[m fix(entregas): endurecer integración Nominatim
+[33m009d8[m Revert "fix(entregas): endurecer integración Nominatim"
+[33m88306[m fix(entregas): endurecer integración Nominatim
+[33m4f74e[m fix(T26): actualizar cliente OSRM sobre la base de T25
+[33m10e7d[m Merge branch 'feature/t25-nominatim-actualizado' into feature/t26-osrm
+[33m34ed3[m feat(entregas): robustecer geocodificación Nominatim
+[33m40aeb[m Merge branch 'feature/T24-consultas-entregas-paradas' into 'main'
+[33m2ece9[m fix(T24): exponer distancia y duracion en detalle y ruta de entrega con tests
+[33m006cb[m feat(T24): implementar consultas de entregas, paradas y ruta con filtros
+[33m64589[m Merge branch 'feature/T23-estados-entrega-parada' into 'main'
+[33m59d32[m feat(T23): implementar servicios de transicion de estado de Entrega y Parada
+[33mdf80a[m Merge branch 'feature/T22-crud-vehiculos' into 'main'
+[33md78ad[m fix(T22): restringir transiciones de disponibilidad y cubrir validaciones de capacidad y asignacion
+[33m02f97[m feat(T22): implementar CRUD completo de vehiculos y disponibilidad
+[33mb146f[m Merge branch 'feature/T21-crud-depositos' into 'main'
+[33m34fd8[m test(T21): aislar contextos de EntregasSecurityTests y EntregasServiceApplicationTests
+[33mf996f[m fix(T14): sincronizar firmas de VehiculoRepository y EntregasRepositoryTests
+[33me373e[m Merge branch 'feature/T20-historial-seguimiento' into 'main'
+[33m321ab[m test(pedidos): harden T20 security and history ordering
+[33mb6553[m feat(pedidos): add history and public tracking endpoints
+[33m0f421[m Merge branch 'feature/T19-endpoints-internos-pedidos' into 'main'
+[33mcd718[m fix(pedidos): harden T19 command ledger
+[33m92f65[m fix(pedidos): complete T19 command idempotency
+[33m4e3ed[m Merge main with T18 into T19
+[33m8c7a4[m feat(pedidos): agrega comandos internos T19
+[33m83a32[m Merge branch 'feature/T18-intentos-fallidos' into 'main'
+[33mf878a[m feat(pedidos): registrar intentos fallidos idempotentes T18
+[33m9a7c5[m Merge branch 'feature/T17-transiciones-estados-pedidos' into 'main'
+[33md6ee9[m feat(pedidos): implementa transiciones de estado T17
+[33m80b93[m Merge branch 'feature/T16-edicion-cancelacion-pedidos' into 'main'
+[33m25b2a[m chore(T16): quitar import redundante
+[33m8b874[m feat(T16): editar y cancelar pedidos pendientes
+[33mbf09b[m Merge branch 'feature/T15-alta-consultas-pedidos' into 'main'
+[33mf57fa[m test(T15): agregar cobertura HTTP de pedidos
+[33md42cd[m feat(T15): implementar alta y consultas de pedidos
+[33m864a7[m Merge branch 't12-seguridad-jwt' into 'main'
+[33m9b92a[m feat(T12): implementar seguridad JWT en gateway y microservicios
+[33m25a4c[m Merge branch 'feature/T14-modelo-jpa-entregas' into 'main'
+[33m83c61[m fix(entregas): rechazar respuestas OSRM nulas
+[33mb4d46[m fix(T14): eliminar placeholder circular en EntregasRepositoryTests
+[33mc8c16[m Merge branch 'feature/T13-modelo-jpa-pedidos' into 'main'
+[33m1db06[m T13 test: corregir credenciales de repositorios
+[33ma4ba1[m Merge remote-tracking branch 'origin/main' into feature/T13-modelo-jpa-pedidos
+[33m558ec[m fix(entregas): validar orden OSRM completo
+[33mcf39c[m feat(entregas): agregar cliente OSRM
+[33mf70a7[m Merge remote-tracking branch 'origin/main' into feature/t26-osrm
+[33mc4434[m fix(T14): aplicar correcciones de revision en modelo JPA(2)
+[33m3f4bb[m Merge branch 't09-jar-commons' into 'main'
+[33m5eb7c[m fix(T14): aplicar correcciones de revision en modelo JPA
+[33m5cd70[m fix(T09): alinear orden de campos de DireccionDTO con contrato
+[33m7b91a[m T13 feat: agregar persistencia JPA de pedidos
+[33mf5e93[m Merge branch 't06-idempotencia-recuperacion' into 'main'
+[33m839b3[m Merge origin/main into t09-jar-commons
+[33m67199[m Merge branch 'T06-base-commons' into 'main'
+[33m3c63a[m fix(commons): preservar estados HTTP y proteger errores sensibles
+[33m9cf52[m T06 merge: resolver conflictos con main y conservar commons
+[33m9eaaa[m T06 docs: disenar idempotencia y recuperacion distribuida
+[33mcbcca[m T09 feat: implementar DTOs contractuales compartidos
+[33m156d6[m T06-correcion_3-actualizado-api_gateway
+[33m731e1[m Merge branch 't10-api-gateway' into 'main'
+[33mdb280[m T10 fix: habilitar routing productivo segun contratos REST
+[33m6c26a[m Merge remote-tracking branch 'origin/main' into t10-api-gateway
+[33m345c3[m Merge branch 'origin/main' into feature/T14-modelo-jpa-entregas
+[33m3733f[m Merge branch 't11-keycloak' into 'main'
+[33m3c53e[m Merge branch 'main' into 't11-keycloak'
+[33m43f41[m feat(T14): implementar modelo JPA y repositorios de entregas
+[33m4b6bb[m Merge branch 't08-postgresql' into 'main'
+[33m69ada[m T10 test: reforzar rutas internas y actualizar contratos
+[33m2aef6[m T14 feat: configurar postgresql, entidades JPA y repositorios para entregas-service
+[33m3802d[m T08 feat: configurar PostgreSQL y esquemas por servicio
+[33m39d55[m T14 feat: implementar modelo JPA y repositorios de entregas-service
+[33m9fdbb[m T06-correcion_3-errores
+[33m551ff[m T06-correcion_2-actualizado
+[33m15507[m T11 feat: configurar Keycloak y realm LlegoYa
+[33m224d0[m T06-correcion_2-completando-archivos
+[33m758cf[m Merge branch 'feature/T03-direccion-destino-pedido' into 'main'
+[33m30a97[m T03 docs: vincular pedido con direccion destino
+[33mfac33[m T06-correcion_1
+[33m72ca5[m T06-base-commons
+[33m55b2c[m Merge branch 't04-docs-estados-seguridad' into 'main'
+[33mc8eca[m T04 docs: correccion ESTADOS_Y_TRANSICIONES
+[33m3fd7d[m T04 docs: corregir contenido en documentacion
+[33m470d3[m T04 docs: definir estados, contratos internos y matriz de seguridad
+[33m49146[m Revert "T04 docs: definir estados, contratos internos y matriz de seguridad"
+[33m2fd89[m T04 docs: definir estados, contratos internos y matriz de seguridad
+[33mdb595[m T10 feat: configurar infraestructura de API Gateway
+[33m682af[m docs(T03): definir duenos de entidades, direcciones y referencias interservicio
+[33m7007c[m Merge branch 't07-estructura-maven' into 'main'
+[33m0116b[m Merge branch 't02-corregir-der-pedido-parada' into 'main'
+[33m1a15e[m T07 build: crear estructura Maven multimódulo
+[33m88c8c[m T02 docs: corregir DER historico Pedido-Parada
+[33mc93c3[m Merge branch 't05-convenciones-git' into 'main'
+[33m55b8a[m T05 docs: definir convenciones Git y criterios de terminado
+[33m04bed[m Agrego dependencia springdoc en el pom
+[33mbd48f[m Agrego archivo README al proyecto
+[33m92d0a[m Primer commit: subida inicial
