@@ -1,23 +1,23 @@
 package backend.llegoya.pedidos;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.test.web.servlet.MockMvc;
-
-import backend.llegoya.commons.exception.GlobalExceptionHandler;
-import backend.llegoya.commons.filter.CorrelationIdFilter;
-import backend.llegoya.pedidos.client.DepositoClient;
-import backend.llegoya.pedidos.repository.PedidoRepository;
-import backend.llegoya.pedidos.repository.HistoricoEstadoPedidoRepository;
-import backend.llegoya.pedidos.service.PedidoWriter;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import backend.llegoya.commons.exception.GlobalExceptionHandler;
+import backend.llegoya.commons.filter.CorrelationIdFilter;
+import backend.llegoya.pedidos.client.DepositoClient;
+import backend.llegoya.pedidos.repository.HistoricoEstadoPedidoRepository;
+import backend.llegoya.pedidos.repository.PedidoRepository;
+import backend.llegoya.pedidos.service.PedidoWriter;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest(properties = {
         "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration",

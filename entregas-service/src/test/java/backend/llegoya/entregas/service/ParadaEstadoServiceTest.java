@@ -11,7 +11,6 @@ import backend.llegoya.entregas.entity.HistoricoEstadoEntrega;
 import backend.llegoya.entregas.entity.Parada;
 import backend.llegoya.entregas.mapper.ConsultaEntregaMapper;
 import backend.llegoya.entregas.pedidos.NotificadorEntregaExitosaPedidos;
-import backend.llegoya.entregas.pedidos.NotificadorIntentoFallidoPedidos;
 import backend.llegoya.entregas.repository.EstadoRepository;
 import backend.llegoya.entregas.repository.HistoricoEstadoEntregaRepository;
 import backend.llegoya.entregas.repository.ParadaRepository;
@@ -43,7 +42,7 @@ class ParadaEstadoServiceTest {
     @Mock HistoricoEstadoEntregaRepository historicosEntrega;
     @Mock EstadoRepository estados;
     @Mock NotificadorEntregaExitosaPedidos notificadorPedidos;
-    @Mock NotificadorIntentoFallidoPedidos notificadorFallidoPedidos;
+    @Mock IntentoFallidoDispatcher intentoFallidoDispatcher;
     @Mock ConsultaEntregaMapper mapper;
     @Mock ParadaFalloTransaccionalService transaccional;
     ParadaEstadoService service;
@@ -51,7 +50,7 @@ class ParadaEstadoServiceTest {
     @BeforeEach
     void setUp() {
         service = new ParadaEstadoService(paradas, historicosEntrega, estados, notificadorPedidos,
-                mapper, notificadorFallidoPedidos, transaccional);
+                mapper, intentoFallidoDispatcher, transaccional);
     }
 
     @Test
@@ -81,12 +80,12 @@ class ParadaEstadoServiceTest {
         var respuesta = new ParadaConsultaDTO(10, 1, 101, 20, "FALLIDA", null,
                 "destinatario ausente", null);
         when(transaccional.preparar(10, "  destinatario ausente  ")).thenReturn(preparacion);
-        when(transaccional.confirmar(preparacion)).thenReturn(respuesta);
+        when(intentoFallidoDispatcher.registrarYProcesar(preparacion)).thenReturn(respuesta);
 
         assertThat(service.registrarFallo(10, "  destinatario ausente  ")).isSameAs(respuesta);
 
-        verify(notificadorFallidoPedidos).registrarIntentoFallido(101, 4, 10, "destinatario ausente", fecha);
-        verify(transaccional).confirmar(preparacion);
+        verify(intentoFallidoDispatcher).registrarYProcesar(preparacion);
+        verify(transaccional, never()).confirmar(preparacion);
         verifyNoInteractions(paradas, historicosEntrega, estados);
     }
 
@@ -97,7 +96,7 @@ class ParadaEstadoServiceTest {
         assertThatThrownBy(() -> service.registrarFallo(10, " ")).isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
         verify(transaccional).preparar(10, " ");
-        verifyNoInteractions(paradas, notificadorFallidoPedidos);
+        verifyNoInteractions(paradas, intentoFallidoDispatcher);
     }
 
     @ParameterizedTest
@@ -119,7 +118,7 @@ class ParadaEstadoServiceTest {
                     .extracting(e -> ((BusinessException) e).getStatus()).isEqualTo(HttpStatus.CONFLICT);
         }
         assertThat(parada.getEstado().getNombre()).isEqualTo(estadoActual);
-        verifyNoInteractions(notificadorPedidos, notificadorFallidoPedidos);
+        verifyNoInteractions(notificadorPedidos, intentoFallidoDispatcher);
         verify(paradas, never()).save(any());
     }
 
@@ -146,9 +145,9 @@ class ParadaEstadoServiceTest {
         verifyNoInteractions(notificadorPedidos);
         if ("FALLIDA".equals(intento)) {
             verify(transaccional).preparar(10, "motivo");
-            verifyNoInteractions(notificadorFallidoPedidos);
+            verifyNoInteractions(intentoFallidoDispatcher);
         } else {
-            verifyNoInteractions(transaccional, notificadorFallidoPedidos);
+            verifyNoInteractions(transaccional, intentoFallidoDispatcher);
         }
         verify(paradas, never()).save(any());
     }
@@ -173,8 +172,7 @@ class ParadaEstadoServiceTest {
                 10, 4, 101, "domicilio cerrado", fechaIntento, null);
         when(transaccional.preparar(10, "domicilio cerrado")).thenReturn(preparacion);
         doThrow(new ExternalServiceUnavailableException("pedidos-service no disponible"))
-                .when(notificadorFallidoPedidos).registrarIntentoFallido(101, 4, 10,
-                        "domicilio cerrado", fechaIntento);
+                .when(intentoFallidoDispatcher).registrarYProcesar(preparacion);
 
         assertThatThrownBy(() -> service.registrarFallo(10, "domicilio cerrado"))
                 .isInstanceOf(ExternalServiceUnavailableException.class);
@@ -194,7 +192,7 @@ class ParadaEstadoServiceTest {
 
         assertThat(service.registrarFallo(10, "domicilio cerrado")).isSameAs(respuesta);
 
-        verifyNoInteractions(notificadorFallidoPedidos);
+        verifyNoInteractions(intentoFallidoDispatcher);
         verify(transaccional, never()).confirmar(any());
     }
 

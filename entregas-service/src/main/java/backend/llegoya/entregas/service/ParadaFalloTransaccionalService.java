@@ -30,15 +30,18 @@ public class ParadaFalloTransaccionalService {
     private final HistoricoEstadoEntregaRepository historicosEntrega;
     private final EstadoRepository estados;
     private final ConsultaEntregaMapper mapper;
+    private final IntentoFallidoPendienteStore pendientes;
 
     public ParadaFalloTransaccionalService(ParadaRepository paradas,
                                            HistoricoEstadoEntregaRepository historicosEntrega,
                                            EstadoRepository estados,
-                                           ConsultaEntregaMapper mapper) {
+                                           ConsultaEntregaMapper mapper,
+                                           IntentoFallidoPendienteStore pendientes) {
         this.paradas = paradas;
         this.historicosEntrega = historicosEntrega;
         this.estados = estados;
         this.mapper = mapper;
+        this.pendientes = pendientes;
     }
 
     /** Persiste motivo y fecha antes de iniciar la comunicación remota. */
@@ -76,7 +79,11 @@ public class ParadaFalloTransaccionalService {
             throw conflicto("La parada ya tiene un intento pendiente con otro motivo.");
         }
 
-        return new Preparacion(codParada, idEntrega, parada.getNroPedido(), motivoGuardado, fechaIntento, null);
+        Preparacion preparacion = new Preparacion(codParada, idEntrega, parada.getNroPedido(),
+                motivoGuardado, fechaIntento, null);
+        // Se une a la transacción que guarda la intención en la parada: ambas sobreviven juntas al reinicio.
+        pendientes.guardar(preparacion);
+        return preparacion;
     }
 
     /** Aplica el estado definitivo solo después del 2xx remoto. */

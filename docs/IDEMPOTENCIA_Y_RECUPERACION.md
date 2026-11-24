@@ -6,7 +6,9 @@ Entregas coordina transiciones que también actualizan Pedidos mediante HTTP. No
 
 Pedidos registra las operaciones internas aplicadas en `pedidos.comando_aplicado`. La fila conserva tipo, pedido, entrega, parada, clave idempotente, payload relevante y resultado. Los cambios del pedido, su historial y el registro del comando se aplican juntos en una transacción local. Una repetición con la misma clave y contenido reconoce el comando previo y devuelve el estado/contador vigentes; una repetición incompatible se rechaza como conflicto.
 
-Entregas conserva en `entregas.parada` el motivo y la fecha de intento cuando recibe un fallo. Persiste esa intención antes de invocar Pedidos y la reutiliza ante un reintento de la misma operación. No existe una tabla de outbox/comandos pendientes en Entregas ni un proceso en segundo plano que recupere automáticamente operaciones tras reinicio.
+Para los intentos fallidos, Entregas guarda primero la intención local en `entregas.parada` y crea una fila durable en `entregas.intento_fallido_pendiente` antes de llamar a Pedidos. La fila conserva la clave idempotente y el payload original para que un reenvío, incluso tras reiniciar el proceso, repita el mismo comando.
+
+`cod_parada` y `clave_idempotencia` son únicos en la tabla pendiente: se admite una sola operación durable por parada. Los reintentos de esa operación reutilizan la fila, la clave y el payload; una nueva parada representa un intento de negocio distinto.
 
 ## Claves y resultados
 
@@ -20,7 +22,7 @@ Entregas envía estos comandos directos a Pedidos, fuera del API Gateway:
 
 Las claves son específicas de una parada y una acción. Pedidos deduplica un reenvío cuando recibe la misma clave y el mismo payload; el resultado no se puede tratar como idempotente si cambian datos que forman parte del comando.
 
-El fallo de una parada usa un envío inicial y hasta dos reintentos inmediatos con esperas de 300 ms y 600 ms. Si Pedidos no confirma el resultado, Entregas responde con indisponibilidad y la parada continúa `PENDIENTE` con su intención de fallo guardada. No hay reintento diferido automático: quien llama debe volver a solicitar la operación. Un motivo distinto para una intención ya registrada no sustituye el payload original.
+El intento fallido se persiste antes del envío remoto. Si Pedidos no responde o se pierde la respuesta, el endpoint devuelve `503` y la operación queda recuperable; el worker programado vuelve a reclamarla usando backoff y lease. Un motivo distinto no reemplaza el payload guardado. El ledger idempotente de Pedidos evita que el reenvío incremente otra vez el contador.
 
 ## Flujo y consistencia
 
@@ -30,7 +32,13 @@ El fallo de una parada usa un envío inicial y hasta dos reintentos inmediatos c
 
 ### Entrega exitosa
 
-Entregas notifica primero a Pedidos y, tras una respuesta exitosa, actualiza la parada a `ENTREGADA`. Si la respuesta se pierde después del commit remoto y antes del commit local, Entregas no conserva la fecha de entrega usada en el comando. Al repetir el endpoint genera una nueva fecha; como `fechaEntrega` forma parte del payload idempotente, Pedidos puede rechazar el reenvío con conflicto por payload distinto. La parada local puede quedar `PENDIENTE` aunque el pedido ya esté `ENTREGADO`. Este resultado incierto no tiene recuperación automática implementada.
+Entregas notifica primero a Pedidos y, tras una respuesta exitosa, actualiza la parada a `ENTREGADA`. Si la respuesta se pierde después del commit remoto y antes del commit local, Entregas no conserva la fecha de entrega usada en el comando. Al repetir el endpoint genera una nueva fecha; como `fechaEntrega` forma parte del payload idempotente, Pedidos puede rechazar el reenvío con conflicto por payload distinto. La parada local puede quedar `PENDIENTE` aunque el pedido ya esté `ENTREGADO`. T35 agrega recuperación durable para el comando de intento fallido; este resultado incierto de entrega exitosa sigue fuera de ese alcance.
+
+### Recuperación T35 del intento fallido
+
+Antes de invocar a Pedidos, Entregas persiste el comando en `entregas.intento_fallido_pendiente`, además de la intención local ya registrada en la parada. La fila conserva pedido, entrega, parada, clave idempotente, payload JSON, estado, cantidad de envíos, próximo intento, lease de procesamiento y último error. El envío usa siempre `parada-{codParada}-fallo` y el mismo payload.
+
+Si Pedidos no está disponible o se pierde la respuesta, el comando vuelve a `PENDING` con espera creciente y el endpoint responde `503`; un worker vuelve a reclamarlo. Si la respuesta remota se perdió después de aplicar el comando, el ledger idempotente de Pedidos reconoce la misma clave y el mismo contenido sin incrementar otra vez el contador. Solo después de confirmar la respuesta, Entregas cambia la parada a `FALLIDA` y marca la operación `COMPLETED`. Los errores de negocio definitivos quedan en `FAILED`. Una operación que quedó `PROCESSING` al reiniciarse el proceso se puede reclamar cuando vence su lease de dos minutos.
 
 ### Intento fallido
 
@@ -82,8 +90,8 @@ Pedidos puede aceptar una edición o cancelación mientras Entregas crea una res
 
 ## Límites implementados
 
-- No hay worker, scheduler, outbox ni cola de revisión que retome comandos de Entregas tras reiniciar.
-- La idempotencia distribuida depende de que el llamador vuelva a enviar la misma solicitud. Entregas no ofrece un endpoint para consultar o reanudar una operación pendiente por clave.
+- Para los intentos fallidos, la outbox y el scheduler de T35 retoman automáticamente los comandos pendientes tras reiniciar. Entregas no ofrece un endpoint público para consultar su estado ni para forzar un reintento manual.
+- Para los comandos de inicio de ruta, la idempotencia depende de que el llamador vuelva a enviar la misma solicitud. Entregas no persiste esos comandos en la outbox de T35.
 - Para el éxito, el cliente de Entregas no puede volver a enviar la fecha anterior: el endpoint la genera en el servidor y no se persiste antes de llamar a Pedidos. Un timeout después del commit remoto puede dejar un resultado que requiere reconciliación.
 - El inicio puede dejar confirmaciones parciales en Pedidos; no existe compensación automática.
 - Pedidos solo valida su estado `PENDIENTE` al editar o cancelar. No consulta las reservas creadas por Entregas; por ello un pedido planificado puede modificarse o cancelarse antes del inicio del recorrido.
