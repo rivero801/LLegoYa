@@ -40,7 +40,7 @@ public class ConsultaEntregaMapper {
         EntregaAsociadaDTO asociada = new EntregaAsociadaDTO(entrega.getIdEntrega(), estado(entrega),
                 vehiculo.getCodMatricula(), deposito.getIdDeposito(), deposito.getNombre());
         return new ParadaConsultaDTO(parada.getCodParada(), parada.getOrden(), parada.getNroPedido(),
-                parada.getIdDireccion(), parada.getEstado().getNombre(), asociada);
+                parada.getIdDireccion(), parada.getEstado().getNombre(), parada.getFechaResolucion(), asociada);
     }
 
     private List<ParadaRutaDTO> toParadasRuta(List<Parada> paradas) {

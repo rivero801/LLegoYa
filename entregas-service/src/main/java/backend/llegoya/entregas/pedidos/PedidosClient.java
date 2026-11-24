@@ -3,6 +3,7 @@ package backend.llegoya.entregas.pedidos;
 import backend.llegoya.commons.dto.DireccionDTO;
 import backend.llegoya.commons.dto.PedidoResumenDTO;
 import backend.llegoya.commons.dto.InicioRutaRequestDTO;
+import backend.llegoya.commons.dto.ConfirmarEntregaRequestDTO;
 import backend.llegoya.commons.exception.BadRequestException;
 import backend.llegoya.commons.exception.BusinessException;
 import backend.llegoya.commons.exception.ErrorCodes;
@@ -33,7 +34,8 @@ import tools.jackson.databind.json.JsonMapper;
  * Implementa {@link ConsultorPedidos} para la validación de elegibilidad y capacidad en T28.
  */
 @Component
-public class PedidosClient implements ConsultorPedidos, NotificadorInicioRutaPedidos {
+public class PedidosClient implements ConsultorPedidos, NotificadorInicioRutaPedidos,
+        NotificadorEntregaExitosaPedidos {
     private static final String SERVICIO_NO_DISPONIBLE = "El servicio de pedidos no está disponible.";
     private static final Set<String> ESTADOS_PEDIDO = Set.of("PENDIENTE", "EN_RUTA", "ENTREGADO", "DEVUELTO", "CANCELADO");
     private static final JsonMapper JSON = JsonMapper.builder()
@@ -100,6 +102,36 @@ public class PedidosClient implements ConsultorPedidos, NotificadorInicioRutaPed
                     .onStatus(status -> status.value() == HttpStatus.CONFLICT.value(), (request, response) -> {
                         throw new BusinessException(HttpStatus.CONFLICT, ErrorCodes.TRANSICION_ESTADO_INVALIDA,
                                 "El pedido " + nroPedido + " no admite iniciar esta ruta.");
+                    })
+                    .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
+                        throw servicioNoDisponible();
+                    })
+                    .toBodilessEntity();
+        } catch (RestClientException exception) {
+            throw new ExternalServiceUnavailableException(SERVICIO_NO_DISPONIBLE, exception);
+        }
+    }
+
+    @Override
+    public void confirmarEntrega(Integer nroPedido, Integer idEntrega, Integer codParada, Instant fechaEntrega) {
+        if (nroPedido == null || nroPedido <= 0 || idEntrega == null || idEntrega <= 0
+                || codParada == null || codParada <= 0 || fechaEntrega == null) {
+            throw new BadRequestException(ErrorCodes.SOLICITUD_INVALIDA,
+                    "La confirmación de entrega requiere identificadores positivos y fecha de entrega.");
+        }
+        try {
+            restClient.patch()
+                    .uri("/pedidos/{id}/entrega", nroPedido)
+                    .header("X-Idempotency-Key", "parada-" + codParada + "-entrega")
+                    .body(new ConfirmarEntregaRequestDTO(idEntrega, codParada, fechaEntrega))
+                    .retrieve()
+                    .onStatus(status -> status.value() == HttpStatus.CONFLICT.value(), (request, response) -> {
+                        throw new BusinessException(HttpStatus.CONFLICT, ErrorCodes.TRANSICION_ESTADO_INVALIDA,
+                                "El pedido " + nroPedido + " no admite confirmar esta entrega.");
+                    })
+                    .onStatus(status -> status.value() == HttpStatus.NOT_FOUND.value(), (request, response) -> {
+                        throw new ResourceNotFoundException(ErrorCodes.RECURSO_NO_ENCONTRADO,
+                                "El pedido " + nroPedido + " no existe en pedidos-service.");
                     })
                     .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
                         throw servicioNoDisponible();

@@ -129,13 +129,12 @@ public class ComandoPedidoAplicado {
     }
 
     public boolean representaMismaEntrega(Integer nroPedido, Integer idEntrega, String clave,
-                                           Integer codParada, Instant fechaEntrega) {
+                                           Integer codParada) {
         return TIPO_ENTREGA.equals(tipo)
                 && pedido != null
                 && Objects.equals(pedido.getNroPedido(), nroPedido)
                 && Objects.equals(this.idEntrega, idEntrega)
                 && Objects.equals(this.codParada, codParada)
-                && Objects.equals(claveIdempotencia, clave)
-                && Objects.equals(this.fechaEntrega, fechaEntrega);
+                && Objects.equals(claveIdempotencia, clave);
     }
 }

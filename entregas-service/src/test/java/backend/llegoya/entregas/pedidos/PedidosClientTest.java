@@ -22,6 +22,7 @@ import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.commons.exception.ExternalServiceUnavailableException;
 import backend.llegoya.commons.exception.ResourceNotFoundException;
 import java.io.IOException;
+import java.time.Instant;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -136,6 +137,59 @@ class PedidosClientTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(error -> ((BusinessException) error).getStatus())
                 .isEqualTo(HttpStatus.CONFLICT);
+        server.verify();
+    }
+
+    @Test
+    void confirmaEntregaConPayloadYClaveIdempotente() {
+        Instant fecha = Instant.parse("2026-11-23T13:45:00Z");
+        server.expect(requestTo("http://pedidos-service.test/pedidos/101/entrega"))
+                .andExpect(method(HttpMethod.PATCH))
+                .andExpect(header("X-Idempotency-Key", "parada-501-entrega"))
+                .andExpect(content().json("""
+                        {"idEntrega":70,"codParada":501,"fechaEntrega":"2026-11-23T13:45:00Z"}
+                        """))
+                .andRespond(withSuccess());
+
+        client.confirmarEntrega(101, 70, 501, fecha);
+
+        server.verify();
+    }
+
+    @Test
+    void mapeaConflictoDeEntregaComoTransicionInvalida() {
+        server.expect(requestTo("http://pedidos-service.test/pedidos/101/entrega"))
+                .andExpect(method(HttpMethod.PATCH))
+                .andRespond(withStatus(HttpStatus.CONFLICT));
+
+        assertThatThrownBy(() -> client.confirmarEntrega(101, 70, 501, Instant.now()))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getStatus())
+                .isEqualTo(HttpStatus.CONFLICT);
+        server.verify();
+    }
+
+    @Test
+    void mapeaPedidoRemotoInexistenteComo404() {
+        server.expect(requestTo("http://pedidos-service.test/pedidos/101/entrega"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        assertThatThrownBy(() -> client.confirmarEntrega(101, 70, 501, Instant.now()))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .extracting(error -> ((BusinessException) error).getStatus())
+                .isEqualTo(HttpStatus.NOT_FOUND);
+        server.verify();
+    }
+
+    @Test
+    void mapeaFalloRemotoAlConfirmarComo503() {
+        server.expect(requestTo("http://pedidos-service.test/pedidos/101/entrega"))
+                .andRespond(withServerError());
+
+        assertThatThrownBy(() -> client.confirmarEntrega(101, 70, 501, Instant.now()))
+                .isInstanceOf(ExternalServiceUnavailableException.class)
+                .extracting(error -> ((BusinessException) error).getStatus())
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         server.verify();
     }
 
