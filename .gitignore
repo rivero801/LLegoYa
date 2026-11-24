@@ -33,6 +33,11 @@ build/
 .vscode/
 
 
+# Variables y secretos de entorno local
+.env
+.env.local
+.env.*.local
+
 # Variables locales de Keycloak
 /infra/keycloak/.env.local
 
