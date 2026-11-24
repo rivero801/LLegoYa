@@ -10,7 +10,7 @@ import backend.llegoya.entregas.entity.enums.EstadoEntrega;
 import backend.llegoya.entregas.entity.enums.EstadoParada;
 import backend.llegoya.entregas.mapper.ConsultaEntregaMapper;
 import backend.llegoya.entregas.pedidos.NotificadorEntregaExitosaPedidos;
-import backend.llegoya.entregas.pedidos.NotificadorIntentoFallidoPedidos;
+import backend.llegoya.entregas.service.IntentoFallidoDispatcher;
 import backend.llegoya.entregas.repository.EstadoRepository;
 import backend.llegoya.entregas.repository.HistoricoEstadoEntregaRepository;
 import backend.llegoya.entregas.repository.ParadaRepository;
@@ -31,7 +31,7 @@ public class ParadaEstadoService {
     private final EstadoRepository estadoRepository;
     private final NotificadorEntregaExitosaPedidos notificadorPedidos;
     private final ConsultaEntregaMapper consultaEntregaMapper;
-    private final NotificadorIntentoFallidoPedidos notificadorIntentoFallidoPedidos;
+    private final IntentoFallidoDispatcher intentoFallidoDispatcher;
     private final ParadaFalloTransaccionalService paradaFalloTransaccionalService;
 
     public ParadaEstadoService(ParadaRepository paradaRepository,
@@ -39,14 +39,14 @@ public class ParadaEstadoService {
                                EstadoRepository estadoRepository,
                                NotificadorEntregaExitosaPedidos notificadorPedidos,
                                ConsultaEntregaMapper consultaEntregaMapper,
-                               NotificadorIntentoFallidoPedidos notificadorIntentoFallidoPedidos,
+                               IntentoFallidoDispatcher intentoFallidoDispatcher,
                                ParadaFalloTransaccionalService paradaFalloTransaccionalService) {
         this.paradaRepository = paradaRepository;
         this.historicoEntregaRepository = historicoEntregaRepository;
         this.estadoRepository = estadoRepository;
         this.notificadorPedidos = notificadorPedidos;
         this.consultaEntregaMapper = consultaEntregaMapper;
-        this.notificadorIntentoFallidoPedidos = notificadorIntentoFallidoPedidos;
+        this.intentoFallidoDispatcher = intentoFallidoDispatcher;
         this.paradaFalloTransaccionalService = paradaFalloTransaccionalService;
     }
 
@@ -82,9 +82,7 @@ public class ParadaEstadoService {
         if (preparacion.yaConfirmada()) {
             return preparacion.respuesta();
         }
-        notificadorIntentoFallidoPedidos.registrarIntentoFallido(preparacion.nroPedido(), preparacion.idEntrega(),
-                preparacion.codParada(), preparacion.motivo(), preparacion.fechaIntento());
-        return paradaFalloTransaccionalService.confirmar(preparacion);
+        return intentoFallidoDispatcher.registrarYProcesar(preparacion);
     }
 
     private void validarEntregaEnCurso(Integer idEntrega) {
