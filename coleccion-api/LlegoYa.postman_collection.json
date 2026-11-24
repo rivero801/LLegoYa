@@ -1,0 +1,2717 @@
+{
+  "variable": [],
+  "info": {
+    "description": "T42 - Colección de integración local. Password grant requiere Direct Access Grants habilitado en realm local; el export oficial lo mantiene deshabilitado.",
+    "name": "LlegoYa",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_postman_id": "a648db82-ff37-43d3-9f2e-a8c1d1e94242"
+  },
+  "item": [
+    {
+      "description": "Obtené los tokens desde Postman: Authorization > OAuth 2.0 > Get New Access Token con Authorization Code (With PKCE), client_id llegoya-web, callback http://127.0.0.1:8090/callback, scope openid profile y PKCE S256. Autorizá como operador-prueba y copiá el access token en tokenOperador; repetí como repartidor-prueba y guardalo en tokenRepartidor. Ejecutá los requests userinfo para comprobar que ambos tokens siguen vigentes. El realm no permite password grant.",
+      "name": "00_Autenticacion",
+      "item": [
+        {
+          "request": {
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "raw": "{{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/userinfo",
+              "path": [
+                "realms",
+                "{{realm}}",
+                "protocol",
+                "openid-connect",
+                "userinfo"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Validar token de Operador",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200));",
+                  "pm.expect(pm.response.json().sub).to.be.a('string').and.not.empty;"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "raw": "{{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/userinfo",
+              "path": [
+                "realms",
+                "{{realm}}",
+                "protocol",
+                "openid-connect",
+                "userinfo"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenRepartidor}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Validar token de Repartidor",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200));",
+                  "pm.expect(pm.response.json().sub).to.be.a('string').and.not.empty;"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01_Datos_iniciales",
+      "item": [
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"nombre\": \"Depósito T42 A\",\n  \"direccion\": {\n    \"departamento\": null,\n    \"barrio\": \"Nueva Córdoba\",\n    \"longitud\": -64.1836,\n    \"altura\": 500,\n    \"provincia\": \"Córdoba\",\n    \"ciudad\": \"Córdoba\",\n    \"calle\": \"Bv. Chacabuco\",\n    \"latitud\": -31.4241,\n    \"piso\": null,\n    \"codigoPostal\": \"5000\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/depositos",
+              "path": [
+                "depositos"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Crear Depósito A",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "const d=pm.response.json(); pm.environment.set('depositoAId',d.idDeposito);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"nombre\": \"Depósito T42 B\",\n  \"direccion\": {\n    \"departamento\": null,\n    \"barrio\": \"Nueva Córdoba\",\n    \"longitud\": -64.2456,\n    \"altura\": 4500,\n    \"provincia\": \"Córdoba\",\n    \"ciudad\": \"Córdoba\",\n    \"calle\": \"Av. Rafael Núñez\",\n    \"latitud\": -31.3658,\n    \"piso\": null,\n    \"codigoPostal\": \"5000\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/depositos",
+              "path": [
+                "depositos"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Crear Depósito B",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "const d=pm.response.json(); pm.environment.set('depositoBId',d.idDeposito);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"codMatricula\": \"T42V1-{{$guid}}\",\n  \"depositoId\": \"{{depositoAId}}\",\n  \"volumenMaximo\": 10,\n  \"pesoMaximo\": 500\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/vehiculos",
+              "path": [
+                "vehiculos"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Crear Vehículo V1",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('matriculaV1',pm.response.json().codMatricula);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"codMatricula\": \"T42V2-{{$guid}}\",\n  \"depositoId\": \"{{depositoAId}}\",\n  \"volumenMaximo\": 1,\n  \"pesoMaximo\": 50\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/vehiculos",
+              "path": [
+                "vehiculos"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Crear Vehículo V2",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('matriculaV2',pm.response.json().codMatricula);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"codMatricula\": \"T42V3-{{$guid}}\",\n  \"depositoId\": \"{{depositoAId}}\",\n  \"volumenMaximo\": 10,\n  \"pesoMaximo\": 500\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/vehiculos",
+              "path": [
+                "vehiculos"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Crear Vehículo V3",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('matriculaV3',pm.response.json().codMatricula);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"estado\": \"EN_MANTENIMIENTO\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/vehiculos/{{matriculaV3}}/disponibilidad",
+              "path": [
+                "vehiculos",
+                "{{matriculaV3}}",
+                "disponibilidad"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Pasar V3 a mantenimiento",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  ""
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "bearer": [
+          {
+            "key": "token",
+            "type": "string",
+            "value": "{{tokenOperador}}"
+          }
+        ],
+        "type": "bearer"
+      }
+    },
+    {
+      "name": "02_Pedidos",
+      "item": [
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"esFragil\": false,\n  \"peso\": 2,\n  \"idDeposito\": \"{{depositoAId}}\",\n  \"direccionDestino\": {\n    \"departamento\": null,\n    \"barrio\": \"Nueva Córdoba\",\n    \"longitud\": -64.19,\n    \"altura\": 650,\n    \"provincia\": \"Córdoba\",\n    \"ciudad\": \"Córdoba\",\n    \"calle\": \"Independencia\",\n    \"latitud\": -31.425,\n    \"piso\": null,\n    \"codigoPostal\": \"5000\"\n  },\n  \"valorDeclarado\": 15000,\n  \"volumen\": 0.05,\n  \"destinatario\": \"Cliente T42 1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/pedidos",
+              "path": [
+                "pedidos"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Crear Pedido 1",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201',()=>pm.response.to.have.status(201));",
+                  "const d=pm.response.json();",
+                  "pm.expect(d.pedido.nroPedido).to.exist;",
+                  "pm.environment.set('pedidoId1',d.pedido.nroPedido);",
+                  "pm.expect(d.tokenSeguimiento).to.be.a('string').and.not.empty;",
+                  "pm.environment.set('tokenSeguimiento',d.tokenSeguimiento);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"esFragil\": false,\n  \"peso\": 2,\n  \"idDeposito\": \"{{depositoAId}}\",\n  \"direccionDestino\": {\n    \"departamento\": null,\n    \"barrio\": \"Nueva Córdoba\",\n    \"longitud\": -64.184,\n    \"altura\": 800,\n    \"provincia\": \"Córdoba\",\n    \"ciudad\": \"Córdoba\",\n    \"calle\": \"Obispo Trejo\",\n    \"latitud\": -31.427,\n    \"piso\": null,\n    \"codigoPostal\": \"5000\"\n  },\n  \"valorDeclarado\": 15000,\n  \"volumen\": 0.05,\n  \"destinatario\": \"Cliente T42 2\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/pedidos",
+              "path": [
+                "pedidos"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Crear Pedido 2",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201',()=>pm.response.to.have.status(201));",
+                  "const d=pm.response.json();",
+                  "pm.expect(d.pedido.nroPedido).to.exist;",
+                  "pm.environment.set('pedidoId2',d.pedido.nroPedido);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"esFragil\": false,\n  \"peso\": 2,\n  \"idDeposito\": \"{{depositoAId}}\",\n  \"direccionDestino\": {\n    \"departamento\": null,\n    \"barrio\": \"Nueva Córdoba\",\n    \"longitud\": -64.186,\n    \"altura\": 700,\n    \"provincia\": \"Córdoba\",\n    \"ciudad\": \"Córdoba\",\n    \"calle\": \"Ituzaingó\",\n    \"latitud\": -31.421,\n    \"piso\": null,\n    \"codigoPostal\": \"5000\"\n  },\n  \"valorDeclarado\": 15000,\n  \"volumen\": 0.05,\n  \"destinatario\": \"Cliente T42 3\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/pedidos",
+              "path": [
+                "pedidos"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Crear Pedido 3",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201',()=>pm.response.to.have.status(201));",
+                  "const d=pm.response.json();",
+                  "pm.expect(d.pedido.nroPedido).to.exist;",
+                  "pm.environment.set('pedidoId3',d.pedido.nroPedido);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/pedidos",
+              "path": [
+                "pedidos"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Listar pedidos",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  ""
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/pedidos/{{pedidoId1}}",
+              "path": [
+                "pedidos",
+                "{{pedidoId1}}"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Consultar pedido 1",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  ""
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"esFragil\": false,\n  \"peso\": 2,\n  \"idDeposito\": \"{{depositoAId}}\",\n  \"direccionDestino\": {\n    \"departamento\": null,\n    \"barrio\": \"Nueva Córdoba\",\n    \"longitud\": -64.181,\n    \"altura\": 900,\n    \"provincia\": \"Córdoba\",\n    \"ciudad\": \"Córdoba\",\n    \"calle\": \"San Lorenzo\",\n    \"latitud\": -31.422,\n    \"piso\": null,\n    \"codigoPostal\": \"5000\"\n  },\n  \"valorDeclarado\": 15000,\n  \"volumen\": 0.05,\n  \"destinatario\": \"Cliente T42 3 actualizado\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "PUT",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/pedidos/{{pedidoId3}}",
+              "path": [
+                "pedidos",
+                "{{pedidoId3}}"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Modificar pedido 3",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  ""
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "bearer": [
+          {
+            "key": "token",
+            "type": "string",
+            "value": "{{tokenOperador}}"
+          }
+        ],
+        "type": "bearer"
+      }
+    },
+    {
+      "description": "El clima se evalúa dentro de POST /entregas. No hay endpoint GET de clima en el API.",
+      "name": "03_Planificacion",
+      "item": [
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"codMatricula\": \"{{matriculaV1}}\",\n  \"idDeposito\": \"{{depositoAId}}\",\n  \"pedidosIds\": [\n    \"{{pedidoId1}}\",\n    \"{{pedidoId2}}\",\n    \"{{pedidoId3}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas",
+              "path": [
+                "entregas"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Planificar entrega con V1",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201',()=>pm.response.to.have.status(201)); const d=pm.response.json(); pm.expect(d.estado).to.eql('PLANIFICADO'); pm.environment.set('entregaId',d.idEntrega);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas/{{entregaId}}",
+              "path": [
+                "entregas",
+                "{{entregaId}}"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Consultar detalle",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  ""
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas/{{entregaId}}/ruta",
+              "path": [
+                "entregas",
+                "{{entregaId}}",
+                "ruta"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Consultar ruta",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200)); const d=pm.response.json(); pm.expect(d.paradas).to.be.an('array').and.not.empty; d.paradas.forEach(p=>{pm.expect(p.orden).to.be.a('number');pm.expect(p.distanciaTramoMetros).to.be.a('number');pm.expect(p.duracionTramoSegundos).to.be.a('number');});"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "bearer": [
+          {
+            "key": "token",
+            "type": "string",
+            "value": "{{tokenOperador}}"
+          }
+        ],
+        "type": "bearer"
+      }
+    },
+    {
+      "name": "04_Ejecucion",
+      "item": [
+        {
+          "request": {
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas/{{entregaId}}/inicio",
+              "path": [
+                "entregas",
+                "{{entregaId}}",
+                "inicio"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenRepartidor}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Iniciar entrega",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  ""
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/pedidos/{{pedidoId1}}/cancelacion",
+              "path": [
+                "pedidos",
+                "{{pedidoId1}}",
+                "cancelacion"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N06 Cancelar pedido durante entrega activa",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 409',()=>pm.response.to.have.status(409));",
+                  "const e=pm.response.json();",
+                  "pm.expect(e).to.include.all.keys('timestamp','status','error','code','message','path','correlationId');",
+                  "pm.expect(e.status).to.eql(409);",
+                  "pm.expect(e.code).to.eql('TRANSICION_ESTADO_INVALIDA');",
+                  "pm.expect(e.message).to.be.a('string').and.not.empty;"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas/{{entregaId}}/paradas",
+              "path": [
+                "entregas",
+                "{{entregaId}}",
+                "paradas"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenRepartidor}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Listar paradas y guardar IDs",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200)); const a=pm.response.json().sort((x,y)=>x.orden-y.orden); ['paradaId1','paradaId2','paradaId3'].forEach((k,i)=>pm.environment.set(k,a[i].codParada));"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/paradas/{{paradaId1}}/entrega",
+              "path": [
+                "paradas",
+                "{{paradaId1}}",
+                "entrega"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenRepartidor}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Registrar entrega exitosa en parada 1",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200)); pm.expect(pm.response.json().estado).to.eql('ENTREGADA');"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"motivo\": \"Destinatario ausente - prueba T42\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/paradas/{{paradaId2}}/fallo",
+              "path": [
+                "paradas",
+                "{{paradaId2}}",
+                "fallo"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenRepartidor}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Registrar fallo en parada 2",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200)); pm.expect(pm.response.json().estado).to.eql('FALLIDA');"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "bearer": [
+          {
+            "key": "token",
+            "type": "string",
+            "value": "{{tokenRepartidor}}"
+          }
+        ],
+        "type": "bearer"
+      }
+    },
+    {
+      "name": "05_Cierre",
+      "item": [
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"requiereMantenimiento\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas/{{entregaId}}/cierre",
+              "path": [
+                "entregas",
+                "{{entregaId}}",
+                "cierre"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Cierre rechazado con parada pendiente",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('Rechazo por parada pendiente',()=>pm.expect([400,409,422]).to.include(pm.response.code));"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/paradas/{{paradaId3}}/entrega",
+              "path": [
+                "paradas",
+                "{{paradaId3}}",
+                "entrega"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenRepartidor}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Entregar parada 3",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  ""
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"requiereMantenimiento\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas/{{entregaId}}/cierre",
+              "path": [
+                "entregas",
+                "{{entregaId}}",
+                "cierre"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Cerrar entrega",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200)); pm.expect(pm.response.json().estado).to.eql('FINALIZADO');"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/vehiculos/{{matriculaV1}}",
+              "path": [
+                "vehiculos",
+                "{{matriculaV1}}"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Verificar V1 disponible",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200)); pm.expect(pm.response.json().estado).to.eql('DISPONIBLE');"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "bearer": [
+          {
+            "key": "token",
+            "type": "string",
+            "value": "{{tokenOperador}}"
+          }
+        ],
+        "type": "bearer"
+      }
+    },
+    {
+      "description": "Seguimiento público; el contrato solo devuelve nroPedido, estado y fechaCreacion.",
+      "name": "06_Seguimiento",
+      "item": [
+        {
+          "request": {
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/seguimiento/{{tokenSeguimiento}}",
+              "path": [
+                "seguimiento",
+                "{{tokenSeguimiento}}"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "name": "Seguimiento público",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200)); const d=pm.response.json(); pm.expect(d).to.have.property('estado'); pm.expect(d).not.to.have.property('destinatario'); pm.expect(d).not.to.have.property('direccionDestino');"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": "N09 necesita cerrar cada intento fallido antes de replanificar el mismo pedido para contar hasta tres fallos consecutivos.",
+      "name": "90_Escenarios_negativos",
+      "item": [
+        {
+          "request": {
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/pedidos",
+              "path": [
+                "pedidos"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "name": "N01 Endpoint protegido sin token",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 401',()=>pm.response.to.have.status(401));",
+                  "const e=pm.response.json();",
+                  "pm.expect(e).to.include.all.keys('timestamp','status','error','code','message','path','correlationId');",
+                  "pm.expect(e.status).to.eql(401);",
+                  "pm.expect(e.code).to.eql('NO_AUTENTICADO');",
+                  "pm.expect(e.message).to.be.a('string').and.not.empty;"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"esFragil\": false,\n  \"peso\": 2,\n  \"idDeposito\": \"{{depositoAId}}\",\n  \"direccionDestino\": {\n    \"departamento\": null,\n    \"barrio\": \"Nueva Córdoba\",\n    \"longitud\": -64.19,\n    \"altura\": 111,\n    \"provincia\": \"Córdoba\",\n    \"ciudad\": \"Córdoba\",\n    \"calle\": \"Independencia\",\n    \"latitud\": -31.425,\n    \"piso\": null,\n    \"codigoPostal\": \"5000\"\n  },\n  \"valorDeclarado\": 15000,\n  \"volumen\": 0.05,\n  \"destinatario\": \"N02\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/pedidos",
+              "path": [
+                "pedidos"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenRepartidor}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N02 Repartidor intenta crear pedido",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 403',()=>pm.response.to.have.status(403));",
+                  "const e=pm.response.json();",
+                  "pm.expect(e).to.include.all.keys('timestamp','status','error','code','message','path','correlationId');",
+                  "pm.expect(e.status).to.eql(403);",
+                  "pm.expect(e.code).to.eql('ACCESO_DENEGADO');",
+                  "pm.expect(e.message).to.be.a('string').and.not.empty;"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"codMatricula\": \"{{matriculaV1}}\",\n  \"idDeposito\": \"{{depositoAId}}\",\n  \"pedidosIds\": [\n    \"{{pedidoId1}}\",\n    \"{{pedidoId2}}\",\n    \"{{pedidoId3}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas",
+              "path": [
+                "entregas"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenRepartidor}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N02 Repartidor intenta planificar",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 403',()=>pm.response.to.have.status(403));",
+                  "const e=pm.response.json();",
+                  "pm.expect(e).to.include.all.keys('timestamp','status','error','code','message','path','correlationId');",
+                  "pm.expect(e.status).to.eql(403);",
+                  "pm.expect(e.code).to.eql('ACCESO_DENEGADO');",
+                  "pm.expect(e.message).to.be.a('string').and.not.empty;"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"esFragil\": false,\n  \"peso\": 100,\n  \"idDeposito\": \"{{depositoAId}}\",\n  \"direccionDestino\": {\n    \"departamento\": null,\n    \"barrio\": \"Nueva Córdoba\",\n    \"longitud\": -64.185,\n    \"altura\": 1200,\n    \"provincia\": \"Córdoba\",\n    \"ciudad\": \"Córdoba\",\n    \"calle\": \"Obispo Trejo\",\n    \"latitud\": -31.426,\n    \"piso\": null,\n    \"codigoPostal\": \"5000\"\n  },\n  \"valorDeclarado\": 15000,\n  \"volumen\": 0.05,\n  \"destinatario\": \"N03 exceso\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/pedidos",
+              "path": [
+                "pedidos"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Preparar pedido N03 exceso",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201',()=>pm.response.to.have.status(201)); pm.environment.set('pedidoN03',pm.response.json().pedido.nroPedido);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"esFragil\": false,\n  \"peso\": 2,\n  \"idDeposito\": \"{{depositoAId}}\",\n  \"direccionDestino\": {\n    \"departamento\": null,\n    \"barrio\": \"Nueva Córdoba\",\n    \"longitud\": -64.185,\n    \"altura\": 1200,\n    \"provincia\": \"Córdoba\",\n    \"ciudad\": \"Córdoba\",\n    \"calle\": \"Obispo Trejo\",\n    \"latitud\": -31.426,\n    \"piso\": null,\n    \"codigoPostal\": \"5000\"\n  },\n  \"valorDeclarado\": 15000,\n  \"volumen\": 0.05,\n  \"destinatario\": \"N04 vehículo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/pedidos",
+              "path": [
+                "pedidos"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Preparar pedido N04 vehículo",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201',()=>pm.response.to.have.status(201)); pm.environment.set('pedidoN04',pm.response.json().pedido.nroPedido);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"esFragil\": false,\n  \"peso\": 2,\n  \"idDeposito\": \"{{depositoAId}}\",\n  \"direccionDestino\": {\n    \"departamento\": null,\n    \"barrio\": \"Nueva Córdoba\",\n    \"longitud\": -64.185,\n    \"altura\": 1200,\n    \"provincia\": \"Córdoba\",\n    \"ciudad\": \"Córdoba\",\n    \"calle\": \"Obispo Trejo\",\n    \"latitud\": -31.426,\n    \"piso\": null,\n    \"codigoPostal\": \"5000\"\n  },\n  \"valorDeclarado\": 15000,\n  \"volumen\": 0.05,\n  \"destinatario\": \"N05 A\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/pedidos",
+              "path": [
+                "pedidos"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Preparar pedido N05 A",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201',()=>pm.response.to.have.status(201)); pm.environment.set('pedidoN05A',pm.response.json().pedido.nroPedido);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"codMatricula\": \"{{matriculaV2}}\",\n  \"idDeposito\": \"{{depositoAId}}\",\n  \"pedidosIds\": [\n    \"{{pedidoN03}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas",
+              "path": [
+                "entregas"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N03 Supera capacidad de V2",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 422',()=>pm.response.to.have.status(422));",
+                  "const e=pm.response.json();",
+                  "pm.expect(e).to.include.all.keys('timestamp','status','error','code','message','path','correlationId');",
+                  "pm.expect(e.status).to.eql(422);",
+                  "pm.expect(e.code).to.eql('CAPACIDAD_EXCEDIDA');",
+                  "pm.expect(e.message).to.be.a('string').and.not.empty;"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"codMatricula\": \"{{matriculaV3}}\",\n  \"idDeposito\": \"{{depositoAId}}\",\n  \"pedidosIds\": [\n    \"{{pedidoN04}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas",
+              "path": [
+                "entregas"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N04 V3 en mantenimiento",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 409',()=>pm.response.to.have.status(409));",
+                  "const e=pm.response.json();",
+                  "pm.expect(e).to.include.all.keys('timestamp','status','error','code','message','path','correlationId');",
+                  "pm.expect(e.status).to.eql(409);",
+                  "pm.expect(e.code).to.eql('TRANSICION_ESTADO_INVALIDA');",
+                  "pm.expect(e.message).to.be.a('string').and.not.empty;"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"esFragil\": false,\n  \"peso\": 2,\n  \"idDeposito\": \"{{depositoBId}}\",\n  \"direccionDestino\": {\n    \"departamento\": null,\n    \"barrio\": \"Nueva Córdoba\",\n    \"longitud\": -64.248,\n    \"altura\": 4530,\n    \"provincia\": \"Córdoba\",\n    \"ciudad\": \"Córdoba\",\n    \"calle\": \"Rafael Núñez\",\n    \"latitud\": -31.364,\n    \"piso\": null,\n    \"codigoPostal\": \"5000\"\n  },\n  \"valorDeclarado\": 15000,\n  \"volumen\": 0.05,\n  \"destinatario\": \"Pedido depósito B\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/pedidos",
+              "path": [
+                "pedidos"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "Preparar pedido B",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201',()=>pm.response.to.have.status(201)); pm.environment.set('pedidoIdB',pm.response.json().pedido.nroPedido);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"codMatricula\": \"{{matriculaV1}}\",\n  \"idDeposito\": \"{{depositoAId}}\",\n  \"pedidosIds\": [\n    \"{{pedidoN05A}}\",\n    \"{{pedidoIdB}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas",
+              "path": [
+                "entregas"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N05 Mezclar depósitos",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 422',()=>pm.response.to.have.status(422));",
+                  "const e=pm.response.json();",
+                  "pm.expect(e).to.include.all.keys('timestamp','status','error','code','message','path','correlationId');",
+                  "pm.expect(e.status).to.eql(422);",
+                  "pm.expect(e.code).to.eql('DEPOSITO_INCOMPATIBLE');",
+                  "pm.expect(e.message).to.be.a('string').and.not.empty;"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/paradas/{{paradaId2}}/fallo",
+              "path": [
+                "paradas",
+                "{{paradaId2}}",
+                "fallo"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenRepartidor}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N07 Fallo sin motivo",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 400',()=>pm.response.to.have.status(400));",
+                  "const e=pm.response.json();",
+                  "pm.expect(e).to.include.all.keys('timestamp','status','error','code','message','path','correlationId');",
+                  "pm.expect(e.status).to.eql(400);",
+                  "pm.expect(e.code).to.eql('VALIDACION_INVALIDA');",
+                  "pm.expect(e.message).to.be.a('string').and.not.empty;"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/seguimiento/token-inexistente-t42",
+              "path": [
+                "seguimiento",
+                "token-inexistente-t42"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "name": "N08 Seguimiento inexistente",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 404',()=>pm.response.to.have.status(404));",
+                  "const e=pm.response.json();",
+                  "pm.expect(e).to.include.all.keys('timestamp','status','error','code','message','path','correlationId');",
+                  "pm.expect(e.status).to.eql(404);",
+                  "pm.expect(e.code).to.eql('RECURSO_NO_ENCONTRADO');",
+                  "pm.expect(e.message).to.be.a('string').and.not.empty;"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"esFragil\": false,\n  \"peso\": 1,\n  \"idDeposito\": \"{{depositoAId}}\",\n  \"direccionDestino\": {\n    \"departamento\": null,\n    \"barrio\": \"Nueva Córdoba\",\n    \"longitud\": -64.19,\n    \"altura\": 1500,\n    \"provincia\": \"Córdoba\",\n    \"ciudad\": \"Córdoba\",\n    \"calle\": \"Buenos Aires\",\n    \"latitud\": -31.419,\n    \"piso\": null,\n    \"codigoPostal\": \"5000\"\n  },\n  \"valorDeclarado\": 15000,\n  \"volumen\": 0.01,\n  \"destinatario\": \"N09 tercer fallo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/pedidos",
+              "path": [
+                "pedidos"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N09 Crear pedido para tercer fallo",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201',()=>pm.response.to.have.status(201)); pm.environment.set('pedidoN09',pm.response.json().pedido.nroPedido);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"codMatricula\": \"{{matriculaV1}}\",\n  \"idDeposito\": \"{{depositoAId}}\",\n  \"pedidosIds\": [\n    \"{{pedidoN09}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas",
+              "path": [
+                "entregas"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N09 Planificar intento 1",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201',()=>pm.response.to.have.status(201)); pm.environment.set('n09Entrega1',pm.response.json().idEntrega);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas/{{n09Entrega1}}/inicio",
+              "path": [
+                "entregas",
+                "{{n09Entrega1}}",
+                "inicio"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenRepartidor}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N09 Iniciar intento 1",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  ""
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas/{{n09Entrega1}}/paradas",
+              "path": [
+                "entregas",
+                "{{n09Entrega1}}",
+                "paradas"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenRepartidor}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N09 Obtener parada 1",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200)); pm.environment.set('n09Parada1',pm.response.json()[0].codParada);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"motivo\": \"Intento fallido 1 T42\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/paradas/{{n09Parada1}}/fallo",
+              "path": [
+                "paradas",
+                "{{n09Parada1}}",
+                "fallo"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenRepartidor}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N09 Registrar fallo 1",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  ""
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"requiereMantenimiento\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas/{{n09Entrega1}}/cierre",
+              "path": [
+                "entregas",
+                "{{n09Entrega1}}",
+                "cierre"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N09 Cerrar entrega 1",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  ""
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"codMatricula\": \"{{matriculaV1}}\",\n  \"idDeposito\": \"{{depositoAId}}\",\n  \"pedidosIds\": [\n    \"{{pedidoN09}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas",
+              "path": [
+                "entregas"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N09 Planificar intento 2",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201',()=>pm.response.to.have.status(201)); pm.environment.set('n09Entrega2',pm.response.json().idEntrega);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas/{{n09Entrega2}}/inicio",
+              "path": [
+                "entregas",
+                "{{n09Entrega2}}",
+                "inicio"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenRepartidor}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N09 Iniciar intento 2",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  ""
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas/{{n09Entrega2}}/paradas",
+              "path": [
+                "entregas",
+                "{{n09Entrega2}}",
+                "paradas"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenRepartidor}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N09 Obtener parada 2",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200)); pm.environment.set('n09Parada2',pm.response.json()[0].codParada);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"motivo\": \"Intento fallido 2 T42\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/paradas/{{n09Parada2}}/fallo",
+              "path": [
+                "paradas",
+                "{{n09Parada2}}",
+                "fallo"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenRepartidor}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N09 Registrar fallo 2",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  ""
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"requiereMantenimiento\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas/{{n09Entrega2}}/cierre",
+              "path": [
+                "entregas",
+                "{{n09Entrega2}}",
+                "cierre"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N09 Cerrar entrega 2",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  ""
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"codMatricula\": \"{{matriculaV1}}\",\n  \"idDeposito\": \"{{depositoAId}}\",\n  \"pedidosIds\": [\n    \"{{pedidoN09}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas",
+              "path": [
+                "entregas"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N09 Planificar intento 3",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201',()=>pm.response.to.have.status(201)); pm.environment.set('n09Entrega3',pm.response.json().idEntrega);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas/{{n09Entrega3}}/inicio",
+              "path": [
+                "entregas",
+                "{{n09Entrega3}}",
+                "inicio"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenRepartidor}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N09 Iniciar intento 3",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  ""
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas/{{n09Entrega3}}/paradas",
+              "path": [
+                "entregas",
+                "{{n09Entrega3}}",
+                "paradas"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenRepartidor}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N09 Obtener parada 3",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200)); pm.environment.set('n09Parada3',pm.response.json()[0].codParada);"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"motivo\": \"Intento fallido 3 T42\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/paradas/{{n09Parada3}}/fallo",
+              "path": [
+                "paradas",
+                "{{n09Parada3}}",
+                "fallo"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenRepartidor}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N09 Registrar fallo 3",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  ""
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "body": {
+              "raw": "{\n  \"requiereMantenimiento\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "mode": "raw"
+            },
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/entregas/{{n09Entrega3}}/cierre",
+              "path": [
+                "entregas",
+                "{{n09Entrega3}}",
+                "cierre"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N09 Cerrar entrega 3",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  ""
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/pedidos/{{pedidoN09}}",
+              "path": [
+                "pedidos",
+                "{{pedidoN09}}"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N09 Verificar pedido devuelto",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200',()=>pm.response.to.have.status(200)); pm.expect(pm.response.json().estado).to.eql('DEVUELTO');"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        },
+        {
+          "request": {
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "raw": "{{baseUrl}}/pedidos/{{pedidoId1}}/cancelacion",
+              "path": [
+                "pedidos",
+                "{{pedidoId1}}",
+                "cancelacion"
+              ]
+            },
+            "header": [],
+            "auth": {
+              "bearer": [
+                {
+                  "key": "token",
+                  "type": "string",
+                  "value": "{{tokenOperador}}"
+                }
+              ],
+              "type": "bearer"
+            }
+          },
+          "name": "N06 Confirmar rechazo de cancelación",
+          "event": [
+            {
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 409',()=>pm.response.to.have.status(409));",
+                  "const e=pm.response.json();",
+                  "pm.expect(e).to.include.all.keys('timestamp','status','error','code','message','path','correlationId');",
+                  "pm.expect(e.status).to.eql(409);",
+                  "pm.expect(e.code).to.eql('TRANSICION_ESTADO_INVALIDA');",
+                  "pm.expect(e.message).to.be.a('string').and.not.empty;"
+                ],
+                "type": "text/javascript"
+              },
+              "listen": "test"
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "bearer": [
+          {
+            "key": "token",
+            "type": "string",
+            "value": "{{tokenOperador}}"
+          }
+        ],
+        "type": "bearer"
+      }
+    }
+  ],
+  "auth": {
+    "type": "oauth2",
+    "oauth2": [
+      {
+        "key": "grant_type",
+        "type": "string",
+        "value": "authorization_code_with_pkce"
+      },
+      {
+        "key": "authUrl",
+        "type": "string",
+        "value": "{{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/auth"
+      },
+      {
+        "key": "accessTokenUrl",
+        "type": "string",
+        "value": "{{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token"
+      },
+      {
+        "key": "clientId",
+        "type": "string",
+        "value": "llegoya-web"
+      },
+      {
+        "key": "clientSecret",
+        "type": "string",
+        "value": ""
+      },
+      {
+        "key": "scope",
+        "type": "string",
+        "value": "openid profile"
+      },
+      {
+        "key": "redirect_uri",
+        "type": "string",
+        "value": "{{oauthRedirectUri}}"
+      },
+      {
+        "key": "code_challenge_method",
+        "type": "string",
+        "value": "S256"
+      },
+      {
+        "key": "client_authentication",
+        "type": "string",
+        "value": "header"
+      },
+      {
+        "key": "addTokenTo",
+        "type": "string",
+        "value": "header"
+      },
+      {
+        "key": "tokenName",
+        "type": "string",
+        "value": "LlegoYa local"
+      }
+    ]
+  },
+  "description": "Colección de integración local. OAuth 2.0 Authorization Code + PKCE S256; callback http://127.0.0.1:8090/callback."
+}
