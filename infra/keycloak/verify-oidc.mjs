@@ -172,7 +172,7 @@ try {
       : mode === 'service' ? [undefined, 'llegoya-interno', 'llegoya-pedidos'].includes(argument) : argument === undefined),
     'Uso: node verify-oidc.mjs discovery | user ROL | pkce-negative | service [llegoya-interno|llegoya-pedidos]');
   const { metadata, keys } = await discover();
-  if (mode === 'user' || mode === 'pkce-negative') await verifyUser(metadata, keys, mode, role);
+  if (mode === 'user' || mode === 'pkce-negative') await verifyUser(metadata, keys, mode, argument);
   if (mode === 'service') await verifyService(metadata, keys, argument ?? 'llegoya-interno');
 } catch (error) {
   console.error(error instanceof SyntaxError ? 'Respuesta o JWT con formato inválido.' : error.message);

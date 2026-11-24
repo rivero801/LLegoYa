@@ -166,13 +166,9 @@ curl -s -H "Authorization: Bearer $TOKEN_OPERADOR" http://localhost:8080/pedidos
 
 La colección `coleccion-api/LlegoYa.postman_collection.json` cubre todos los escenarios anteriores con variables encadenadas. Incluye 7 carpetas (00–06 y 90 de negativos).
 
-**Issue conocido:** La carpeta `00_Autenticacion` usa `grant_type=password` contra el cliente `llegoya-web`. El realm importado tiene Direct Access Grants deshabilitado en ese cliente (decisión de seguridad de T12). Para ejecutar la colección automatizada se requiere una de las siguientes alternativas:
+La autenticación de usuarios se realiza con **Authorization Code + PKCE S256**; no habilites Direct Access Grants ni uses `grant_type=password`. En Postman, usa el entorno `local`, `client_id=llegoya-web`, callback `http://127.0.0.1:8090/callback`, scope `openid` y envío de credenciales del cliente en el body. Obtén un token por separado para `operador-prueba` y `repartidor-prueba`, guárdalos en `tokenOperador` y `tokenRepartidor`, y luego ejecuta las carpetas de la colección en orden.
 
-1. **Habilitar temporalmente Direct Access Grants** en `llegoya-web` desde la consola de Keycloak local (`http://127.0.0.1:8083/admin/`), ejecutar la colección y revertir. Esta habilitación no persiste fuera del entorno local y no implica modificar el realm importado en repositorio. Es una operación del entorno de prueba local, no una modificación de seguridad de la entrega.
-
-2. **Usar `llegoya-interno` con Client Credentials** para obtener un token `INTERNAL_SERVICE` y sustituir manualmente el valor de `tokenOperador` en el entorno de Postman. Esta alternativa es funcional pero no recorre el flujo de roles funcionales humanos.
-
-La responsabilidad de decidir e implementar la solución definitiva corresponde a quien complete el MR de T42. El issue está identificado en [README.md § Colección Postman](../README.md#colección-postman).
+La URL de Keycloak debe ser `http://127.0.0.1:8083`, igual que el hostname/issuer configurado para el realm local. Mantén ese host consistente durante todo el flujo OAuth para que el navegador envíe las cookies de sesión correctas.
 
 ---
 

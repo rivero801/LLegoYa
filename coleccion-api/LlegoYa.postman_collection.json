@@ -1,14 +1,14 @@
 {
   "variable": [],
   "info": {
-    "description": "T42 - Colección de integración local. Password grant requiere Direct Access Grants habilitado en realm local; el export oficial lo mantiene deshabilitado.",
+    "description": "Colección de integración local con OAuth 2.0 Authorization Code + PKCE. No requiere habilitar Direct Access Grants.",
     "name": "LlegoYa",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_postman_id": "a648db82-ff37-43d3-9f2e-a8c1d1e94242"
   },
   "item": [
     {
-      "description": "Obtené los tokens desde Postman: Authorization > OAuth 2.0 > Get New Access Token con Authorization Code (With PKCE), client_id llegoya-web, callback http://127.0.0.1:8090/callback, scope openid profile y PKCE S256. Autorizá como operador-prueba y copiá el access token en tokenOperador; repetí como repartidor-prueba y guardalo en tokenRepartidor. Ejecutá los requests userinfo para comprobar que ambos tokens siguen vigentes. El realm no permite password grant.",
+      "description": "Obtené los tokens desde Postman: Authorization > OAuth 2.0 > Get New Access Token con Authorization Code (With PKCE), client_id llegoya-web, callback http://127.0.0.1:8090/callback, scope openid y PKCE S256. Autorizá como operador-prueba y copiá el access token en tokenOperador; repetí como repartidor-prueba y guardalo en tokenRepartidor. Ejecutá los requests userinfo para comprobar que ambos tokens siguen vigentes. No uses grant_type=password: está deshabilitado.",
       "name": "00_Autenticacion",
       "item": [
         {
@@ -2684,7 +2684,7 @@
       {
         "key": "scope",
         "type": "string",
-        "value": "openid profile"
+        "value": "openid"
       },
       {
         "key": "redirect_uri",
@@ -2699,7 +2699,7 @@
       {
         "key": "client_authentication",
         "type": "string",
-        "value": "header"
+        "value": "body"
       },
       {
         "key": "addTokenTo",
@@ -2713,5 +2713,5 @@
       }
     ]
   },
-  "description": "Colección de integración local. OAuth 2.0 Authorization Code + PKCE S256; callback http://127.0.0.1:8090/callback."
+  "description": "Colección de integración local. OAuth 2.0 Authorization Code + PKCE S256, scope openid y callback http://127.0.0.1:8090/callback."
 }

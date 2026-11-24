@@ -85,7 +85,7 @@ El realm `llegoya` se importa automáticamente con los roles y los clientes téc
 
 4. Para obtener un token de usuario (Authorization Code con PKCE), usar la [guía de verificación OIDC](infra/keycloak/README.md). Las llamadas de demostración se obtienen con el flujo interactivo documentado en esa guía.
 
-> **Nota T42:** La colección Postman usa el cliente `llegoya-web` con `grant_type=password` (Resource Owner Password Credentials). Ese flujo está deshabilitado en el realm por diseño de seguridad; los usuarios no pueden autenticarse directamente desde Postman sin habilitar Direct Access Grants. Ver [docs/DEFENSA_T47.md § Colección Postman](docs/DEFENSA_T47.md#coleccion-postman) para la alternativa y el estado del issue.
+> La colección Postman usa Authorization Code + PKCE S256. No habilites Direct Access Grants ni uses `grant_type=password`; seguí las instrucciones de autenticación de la sección [Colección Postman](#colección-postman).
 
 ### Paso 3 — Cargar datos de demostración (opcional)
 
@@ -182,7 +182,7 @@ java -jar pedidos-service/target/pedidos-service-0.0.1-SNAPSHOT.jar
 
 La colección [coleccion-api/LlegoYa.postman_collection.json](coleccion-api/LlegoYa.postman_collection.json) cubre el flujo completo: autenticación, alta de recursos, planificación, despacho, resolución de paradas, cierre y escenarios negativos.
 
-> **Requisito previo:** La carpeta `00_Autenticacion` usa `grant_type=password` contra `llegoya-web`. Ese flujo requiere que el cliente tenga habilitado Direct Access Grants en Keycloak. Esta configuración está deshabilitada en el realm por defecto. Ver [docs/DEFENSA_T47.md § Colección Postman](docs/DEFENSA_T47.md#coleccion-postman) para las instrucciones de habilitación temporal o la alternativa con tokens Client Credentials.
+Usá el entorno `local` actualizado y obtené un token por cada usuario desde **Authorization → OAuth 2.0 → Get New Access Token**: Authorization Code (With PKCE), cliente `llegoya-web`, callback `http://127.0.0.1:8090/callback`, scope `openid`, PKCE `S256` y credenciales del cliente en el body. Guardá los tokens en `tokenOperador` y `tokenRepartidor`. La URL de Keycloak debe ser `http://127.0.0.1:8083`, consistente con el issuer local. No habilites Direct Access Grants ni uses `grant_type=password`.
 
 ---
 
