@@ -168,6 +168,22 @@ class GatewayRoutingTests {
         assertThat(PEDIDOS_REQUESTS).isEmpty();
     }
 
+    @Test
+    void exposesSwaggerUiAndRoutesServiceOpenApiDocuments() throws Exception {
+        HttpResponse<String> ui = send("GET", "/swagger-ui.html", "");
+        assertThat(ui.statusCode()).isBetween(200, 399);
+
+        HttpResponse<String> pedidosDoc = send("GET", "/openapi/pedidos", "");
+        assertThat(pedidosDoc.statusCode()).isEqualTo(201);
+        assertThat(pedidosDoc.body()).isEqualTo("pedidos");
+        assertThat(PEDIDOS_REQUESTS).containsExactly(new ReceivedRequest("GET", "/v3/api-docs", "", ""));
+
+        HttpResponse<String> entregasDoc = send("GET", "/openapi/entregas", "");
+        assertThat(entregasDoc.statusCode()).isEqualTo(200);
+        assertThat(entregasDoc.body()).isEqualTo("entregas");
+        assertThat(ENTREGAS_REQUESTS).containsExactly(new ReceivedRequest("GET", "/v3/api-docs", "", ""));
+    }
+
     @ParameterizedTest
     @CsvSource({
         "PATCH, /pedidos/123/inicio-ruta",
@@ -193,7 +209,6 @@ class GatewayRoutingTests {
         "GET, /depositos/4/interno",
         "POST, /api/pedidos-interno/prueba",
         "GET, /v3/api-docs",
-        "GET, /swagger-ui.html",
         "GET, /actuator/gateway/routes",
         "GET, /pedidos/v3/api-docs",
         "GET, /entregas/swagger-ui/index.html",

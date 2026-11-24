@@ -135,7 +135,8 @@ class EntregasSecurityTests {
                 .andExpect(jsonPath("$.code").value("ACCESO_DENEGADO"));
         assertThat(CorrelationIdContext.getCurrent()).isNull();
         assertAccess("GET", "/actuator/health", "operator", 403);
-        assertAccess("GET", "/v3/api-docs", "operator", 403);
+        mvc.perform(request(HttpMethod.GET, "/v3/api-docs"))
+                .andExpect(status().is2xxSuccessful());
     }
 
     @Test

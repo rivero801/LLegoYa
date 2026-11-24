@@ -1,5 +1,7 @@
 package backend.llegoya.pedidos.api;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -7,6 +9,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
+@Schema(description = "Dirección postal y coordenadas opcionales del destino.")
 public record DireccionPedidoRequest(
         @NotBlank @Size(max = 255) String calle,
         @NotNull @Positive Integer altura,
