@@ -68,14 +68,21 @@ class PedidoServiceT38Test {
     @Test
     void seguimientoDevuelveEstadoYFechaSinExponerDatosDelPedido() {
         Instant creado = Instant.parse("2026-11-20T12:00:00Z");
+        Instant inicioPendiente = Instant.parse("2026-11-20T12:15:00Z");
+        Instant inicioEnRuta = Instant.parse("2026-11-20T14:00:00Z");
         Pedido pedido = new Pedido(4, null, "Destinatario privado", 2.0, 0.1,
                 10000.0, false, "token-seguro", creado);
         pedido.setNroPedido(42);
-        pedido.addHistorico(new HistoricoEstadoPedido(new Estado("EN_RUTA", "PEDIDO"), creado, null));
+        pedido.addHistorico(new HistoricoEstadoPedido(
+                new Estado("PENDIENTE", "PEDIDO"), inicioPendiente, inicioEnRuta));
+        pedido.addHistorico(new HistoricoEstadoPedido(
+                new Estado("EN_RUTA", "PEDIDO"), inicioEnRuta, null));
         when(pedidos.findByTokenSeguimiento("token-seguro")).thenReturn(Optional.of(pedido));
 
         var resultado = service.seguimiento("token-seguro");
 
+        assertThat(resultado.estado()).isEqualTo("EN_RUTA");
+        assertThat(resultado.fechaCreacion()).isEqualTo(creado);
         assertThat(resultado).isEqualTo(new SeguimientoPedidoResponse(42, "EN_RUTA", creado));
     }
 
