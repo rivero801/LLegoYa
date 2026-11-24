@@ -1,5 +1,18 @@
 package backend.llegoya.entregas.service;
 
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import org.mockito.Mock;
+import static org.mockito.Mockito.when;
+import org.mockito.junit.jupiter.MockitoExtension;
+
 import backend.llegoya.commons.dto.DireccionDTO;
 import backend.llegoya.commons.dto.PedidoResumenDTO;
 import backend.llegoya.commons.dto.PlanificarEntregaRequestDTO;
@@ -22,18 +35,6 @@ import backend.llegoya.entregas.repository.ReservaActivaRepository;
 import backend.llegoya.entregas.repository.VehiculoRepository;
 import backend.llegoya.entregas.routing.RutaPlanificada;
 import jakarta.persistence.EntityManager;
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Optional;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class ParadaReprogramacionWorkflowTest {

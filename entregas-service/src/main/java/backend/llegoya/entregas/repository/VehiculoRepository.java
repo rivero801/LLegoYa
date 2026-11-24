@@ -22,6 +22,10 @@ public interface VehiculoRepository extends JpaRepository<Vehiculo, String> {
 
     boolean existsByCodMatriculaIgnoreCaseAndCodMatriculaNot(String codMatricula, String distinta);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT v FROM Vehiculo v WHERE UPPER(v.codMatricula) = UPPER(:matricula)")
+    Optional<Vehiculo> findByCodMatriculaForUpdate(@Param("matricula") String matricula);
+
     List<Vehiculo> findByEstado_Nombre(String nombreEstado);
 
     List<Vehiculo> findByDeposito_IdDeposito(Integer idDeposito);

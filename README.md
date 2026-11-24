@@ -127,6 +127,22 @@ Para iniciar Pedidos o Entregas con persistencia, levantá PostgreSQL y configur
 
 La prueba de integración `PlanificacionHttpTest` de Entregas requiere PostgreSQL disponible en `127.0.0.1:5432` y las credenciales de desarrollo de `entregas_app` y `entregas_migrator`. Ejecutala desde la raíz con `./mvnw -pl entregas-service -am test` (`-am` también compila `llegoya-commons`). La prueba reemplaza `PEDIDOS_BASE_URL` por un servidor HTTP simulado y configura el secreto técnico, pero conserva el `PedidosClient` HTTP real.
 
+### Pruebas de flujo T41
+
+Las clases `PedidoFlujoCompletoT41HttpTest` y `EntregaFlujoCompletoT41HttpTest` están etiquetadas con JUnit `e2e`. Desde la raíz, ejecutá solo esas pruebas y sus dependencias con Maven Wrapper:
+
+```powershell
+.\mvnw.cmd -pl pedidos-service,entregas-service -am "-Dgroups=e2e" test
+```
+
+En Linux o macOS:
+
+```bash
+./mvnw -pl pedidos-service,entregas-service -am -Dgroups=e2e test
+```
+
+Se requiere JDK 25. `-am` incluye `llegoya-commons`; no se requieren Docker, PostgreSQL, Keycloak ni proveedores externos. La prueba de Entregas levanta la aplicación en un puerto aleatorio, usa H2 en memoria y sustituye los proveedores y `pedidos-service` por un servidor HTTP local de prueba. La prueba de Pedidos usa `MockMvc`, repositorios simulados en memoria y un cliente de depósitos simulado; no verifica persistencia JPA real ni integra ambos procesos en una única ejecución. Los resultados quedan en `entregas-service/target/surefire-reports` y `pedidos-service/target/surefire-reports`.
+
 ## Levantar toda la plataforma (Docker Compose)
 
 ### Prerrequisitos y alcance
