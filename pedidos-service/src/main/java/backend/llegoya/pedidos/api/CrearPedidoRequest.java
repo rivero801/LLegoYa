@@ -1,5 +1,7 @@
 package backend.llegoya.pedidos.api;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -7,6 +9,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
+@Schema(description = "Datos del pedido y su dirección destino.")
 public record CrearPedidoRequest(
         @NotNull @Positive Integer idDeposito,
         @NotBlank @Size(max = 255) String destinatario,

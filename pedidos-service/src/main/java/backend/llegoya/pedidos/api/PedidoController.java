@@ -8,7 +8,9 @@ import backend.llegoya.commons.dto.InicioRutaRequestDTO;
 import backend.llegoya.commons.exception.BusinessException;
 import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.pedidos.service.PedidoService;
+import backend.llegoya.pedidos.openapi.StandardApiErrors;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
@@ -35,6 +37,7 @@ import java.util.List;
 @Validated
 @RequestMapping
 @Tag(name = "Pedidos", description = "Alta, consulta y seguimiento de pedidos")
+@StandardApiErrors
 public class PedidoController {
 
     private final PedidoService pedidoService;
@@ -44,6 +47,7 @@ public class PedidoController {
     }
 
     @PostMapping("/pedidos")
+    @SecurityRequirement(name = "BearerAuth")
     @Operation(summary = "Registrar un pedido", description = "Valida el depósito, registra dirección e historial inicial y genera un token aleatorio de seguimiento.")
     public ResponseEntity<PedidoCreadoResponse> crear(@Valid @RequestBody CrearPedidoRequest request) {
         PedidoCreadoResponse creado = pedidoService.crear(request);
@@ -53,6 +57,7 @@ public class PedidoController {
     }
 
     @PutMapping("/pedidos/{id}")
+    @SecurityRequirement(name = "BearerAuth")
     @Operation(summary = "Modificar un pedido pendiente", description = "Reemplaza los datos editables y la dirección destino. El depósito debe existir y estar activo.")
     public PedidoResponse actualizar(@PathVariable @Positive Integer id,
                                      @Valid @RequestBody ActualizarPedidoRequest request) {
@@ -60,12 +65,14 @@ public class PedidoController {
     }
 
     @PatchMapping("/pedidos/{id}/cancelacion")
+    @SecurityRequirement(name = "BearerAuth")
     @Operation(summary = "Cancelar un pedido pendiente", description = "Registra CANCELADO en el historial. Rechaza pedidos que ya no están PENDIENTE.")
     public PedidoResponse cancelar(@PathVariable @Positive Integer id) {
         return pedidoService.cancelar(id);
     }
 
     @PatchMapping("/pedidos/{id}/inicio-ruta")
+    @SecurityRequirement(name = "BearerAuth")
     @PreAuthorize("hasRole('INTERNAL_SERVICE')")
     @Operation(summary = "Notificar el inicio de ruta de un pedido")
     public PedidoResponse iniciarRuta(
@@ -77,6 +84,7 @@ public class PedidoController {
     }
 
     @PatchMapping("/pedidos/{id}/entrega")
+    @SecurityRequirement(name = "BearerAuth")
     @PreAuthorize("hasRole('INTERNAL_SERVICE')")
     @Operation(summary = "Confirmar la entrega exitosa de un pedido")
     public PedidoResponse confirmarEntrega(
@@ -118,6 +126,7 @@ public class PedidoController {
     }
 
     @PatchMapping("/pedidos/{id}/intento-fallido")
+    @SecurityRequirement(name = "BearerAuth")
     @PreAuthorize("hasRole('INTERNAL_SERVICE')")
     @Operation(summary = "Registrar un intento de entrega fallido",
             description = "Incrementa idempotentemente los intentos y devuelve a PENDIENTE o DEVUELTO al tercer fallo.")
@@ -133,6 +142,7 @@ public class PedidoController {
     }
 
     @GetMapping(value = "/pedidos", params = "ids")
+    @SecurityRequirement(name = "BearerAuth")
     @PreAuthorize("hasRole('INTERNAL_SERVICE')")
     @Operation(summary = "Consultar lote de pedidos")
     public List<PedidoResumenDTO> buscarPorIds(@RequestParam String ids,
@@ -146,6 +156,7 @@ public class PedidoController {
     }
 
     @GetMapping(value = "/pedidos", params = "!ids")
+    @SecurityRequirement(name = "BearerAuth")
     @Operation(summary = "Consultar pedidos", description = "Permite filtrar por estado y/o deposito.")
     public ResponseEntity<?> buscar(@RequestParam(required = false) String estado,
                                     @RequestParam(required = false) @Positive Integer idDeposito) {
@@ -153,6 +164,7 @@ public class PedidoController {
     }
 
     @GetMapping("/pedidos/{id}/historial-estados")
+    @SecurityRequirement(name = "BearerAuth")
     @PreAuthorize("hasRole('OPERADOR_LOGISTICO')")
     @Operation(summary = "Consultar el historial de estados de un pedido",
             description = "Devuelve estados y fechas en orden cronologico, sin datos personales del destinatario.")
@@ -161,6 +173,7 @@ public class PedidoController {
     }
 
     @GetMapping("/pedidos/{id}")
+    @SecurityRequirement(name = "BearerAuth")
     @Operation(summary = "Consultar un pedido por número")
     public PedidoResponse buscarPorId(@PathVariable @Positive Integer id) {
         return pedidoService.buscarPorId(id);

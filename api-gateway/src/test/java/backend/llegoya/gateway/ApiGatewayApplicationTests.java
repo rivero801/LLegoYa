@@ -94,8 +94,10 @@ class ApiGatewayApplicationTests {
                 .build();
 
         try (HttpClient client = HttpClient.newHttpClient()) {
-            HttpResponse<Void> response = client.send(request, HttpResponse.BodyHandlers.discarding());
-            assertThat(response.statusCode()).isBetween(500, 599);
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).isEqualTo(503);
+            assertThat(response.body()).contains("\"status\":503", "\"code\":\"SERVICIO_REMOTO_NO_DISPONIBLE\"")
+                    .doesNotContain("ConnectException", "stackTrace");
         }
     }
 

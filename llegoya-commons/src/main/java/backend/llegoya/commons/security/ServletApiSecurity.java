@@ -59,7 +59,9 @@ public class ServletApiSecurity {
                 .requestCache(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(unauthenticated).accessDeniedHandler(forbidden))
-                .authorizeHttpRequests(rules -> rules.anyRequest().access((authentication, context) -> {
+                .authorizeHttpRequests(rules -> rules
+                        .requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**", "/webjars/**").permitAll()
+                        .anyRequest().access((authentication, context) -> {
                     var request = context.getRequest();
                     var path = ServletRequestPathUtils.hasParsedRequestPath(request)
                             ? ServletRequestPathUtils.getParsedRequestPath(request)

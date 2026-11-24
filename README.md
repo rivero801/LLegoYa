@@ -111,6 +111,12 @@ Las pruebas HTTP del Gateway verifican el enrutamiento, los filtros de acceso, e
 
 El seguimiento admite acceso público. Consultá perfiles, variables de entorno y pruebas en la [guía de seguridad JWT](docs/SEGURIDAD_JWT_T12.md).
 
+### OpenAPI y Swagger UI
+
+Los contratos OpenAPI de los servicios incluyen operaciones, respuestas estándar `ErrorResponseDTO` y el esquema `BearerAuth` para JWT. En ejecución local, abrí el Swagger UI agregado del Gateway en `http://localhost:8080/swagger-ui.html`; el selector permite ver Pedidos y Entregas. Los documentos se enrutan por `GET /openapi/pedidos` y `GET /openapi/entregas`. Si ejecutás un servicio por separado, su UI está en `http://localhost:8081/swagger-ui.html` (Pedidos) o `http://localhost:8082/swagger-ui.html` (Entregas), y su JSON en `/v3/api-docs`.
+
+Las rutas de documentación son públicas para facilitar la consulta del contrato; solo exponen la especificación y Swagger UI. Las operaciones funcionales siguen exigiendo los roles indicados, y Actuator y las rutas administrativas continúan fuera del catálogo del Gateway. En Compose, la UI del Gateway es el único punto publicado; los puertos de los servicios permanecen internos.
+
 ## Keycloak local
 
 El realm de desarrollo y las pruebas de los flujos OIDC se ejecutan de forma independiente. Consultá la [guía de Keycloak](infra/keycloak/README.md) para importarlo y verificar los clientes.
