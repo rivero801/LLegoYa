@@ -47,7 +47,9 @@ public class EntregaEstadoController {
     @PatchMapping("/{id}/cierre")
     @PreAuthorize("hasAnyRole('OPERADOR_LOGISTICO', 'REPARTIDOR')")
     @ResponseStatus(HttpStatus.OK)
-    @Operation(summary = "Cerrar una entrega", description = "Finaliza una entrega con todas sus paradas resueltas y libera el vehículo.")
+    @Operation(summary = "Cerrar una entrega", description = "Finaliza una entrega con todas sus paradas resueltas. "
+            + "El cuerpo es opcional: requiereMantenimiento=true deriva el vehículo a mantenimiento; "
+            + "false o null lo deja DISPONIBLE.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Entrega finalizada"),
             @ApiResponse(responseCode = "404", description = "Entrega inexistente"),

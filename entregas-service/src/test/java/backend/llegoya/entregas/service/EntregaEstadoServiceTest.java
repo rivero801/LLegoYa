@@ -2,6 +2,7 @@ package backend.llegoya.entregas.service;
 
 import backend.llegoya.commons.exception.BusinessException;
 import backend.llegoya.commons.exception.ResourceNotFoundException;
+import backend.llegoya.entregas.dto.ParadaRutaDTO;
 import backend.llegoya.entregas.entity.*;
 import backend.llegoya.entregas.mapper.ConsultaEntregaMapper;
 import backend.llegoya.entregas.pedidos.NotificadorInicioRutaPedidos;
@@ -119,10 +120,18 @@ class EntregaEstadoServiceTest {
 
     @Test void finalizaCuandoTodasLasParadasSonFinales() {
         Entrega entrega = entrega("EN_CURSO", "EN_VIAJE");
+        HistoricoEstadoEntrega historicoEnCurso = entrega.getHistoricos().getFirst();
+        Parada entregada = parada("ENTREGADA");
+        entregada.setCodParada(501);
+        entregada.setOrden(1);
+        Parada fallida = parada("FALLIDA");
+        fallida.setCodParada(502);
+        fallida.setOrden(2);
+        List<Parada> paradasFinales = List.of(entregada, fallida);
+        paradasFinales.forEach(entrega::addParada);
         when(entregas.findById(1)).thenReturn(Optional.of(entrega));
-        when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1))
-                .thenReturn(Optional.of(entrega.getHistoricos().getFirst()));
-        when(paradas.findByEntrega_IdEntregaOrderByOrdenAsc(1)).thenReturn(List.of(parada("ENTREGADA"), parada("FALLIDA")));
+        when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1)).thenReturn(Optional.of(historicoEnCurso));
+        when(paradas.findByEntrega_IdEntregaOrderByOrdenAsc(1)).thenReturn(paradasFinales);
         when(estados.findByNombreAndAmbito("FINALIZADO", "ENTREGA"))
                 .thenReturn(Optional.of(estado("FINALIZADO", "ENTREGA")));
         when(estados.findByNombreAndAmbito("DISPONIBLE", "VEHICULO"))
@@ -131,21 +140,37 @@ class EntregaEstadoServiceTest {
         when(vehiculos.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(entregas.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        Entrega finalizada = service.finalizar(1);
+        var respuesta = service.cerrar(1, null);
 
-        assertThat(finalizada.getFechaFin()).isNotNull();
-        assertThat(finalizada.getEstadoActual().getNombre()).isEqualTo("FINALIZADO");
-        assertThat(finalizada.getVehiculo().getEstado().getNombre()).isEqualTo("DISPONIBLE");
+        assertThat(respuesta.estado()).isEqualTo("FINALIZADO");
+        assertThat(respuesta.matricula()).isEqualTo("AA111BB");
+        assertThat(respuesta.paradas()).extracting(ParadaRutaDTO::estado)
+                .containsExactly("ENTREGADA", "FALLIDA");
+        assertThat(entrega.getFechaFin()).isNotNull();
+        assertThat(entrega.getEstadoActual().getNombre()).isEqualTo("FINALIZADO");
+        assertThat(entrega.getVehiculo().getEstado().getNombre()).isEqualTo("DISPONIBLE");
+        assertThat(historicoEnCurso.getFechaFin()).isEqualTo(entrega.getFechaFin());
+        assertThat(entrega.getHistoricos()).hasSize(2);
+        assertThat(entrega.getHistoricos().get(1).getEstado().getNombre()).isEqualTo("FINALIZADO");
+        assertThat(entrega.getHistoricos().get(1).getFechaInicio()).isEqualTo(entrega.getFechaFin());
+        assertThat(entrega.getHistoricos().get(1).getFechaFin()).isNull();
         verify(historicos, times(2)).save(any());
         verify(vehiculos).save(entrega.getVehiculo());
+        verify(entregas).save(entrega);
     }
 
     @Test void finalizaEnviandoVehiculoAMantenimiento() {
         Entrega entrega = entrega("EN_CURSO", "EN_VIAJE");
+        Parada paradaFinalizada = parada("ENTREGADA");
+        paradaFinalizada.setNroPedido(101);
+        paradaFinalizada.setIdDireccion(30);
+        paradaFinalizada.setCodParada(501);
+        paradaFinalizada.setOrden(1);
+        entrega.addParada(paradaFinalizada);
         when(entregas.findById(1)).thenReturn(Optional.of(entrega));
         when(historicos.findByEntrega_IdEntregaAndFechaFinIsNull(1))
                 .thenReturn(Optional.of(entrega.getHistoricos().getFirst()));
-        when(paradas.findByEntrega_IdEntregaOrderByOrdenAsc(1)).thenReturn(List.of(parada("ENTREGADA")));
+        when(paradas.findByEntrega_IdEntregaOrderByOrdenAsc(1)).thenReturn(List.of(paradaFinalizada));
         when(estados.findByNombreAndAmbito("FINALIZADO", "ENTREGA"))
                 .thenReturn(Optional.of(estado("FINALIZADO", "ENTREGA")));
         when(estados.findByNombreAndAmbito("EN_MANTENIMIENTO", "VEHICULO"))
@@ -157,6 +182,8 @@ class EntregaEstadoServiceTest {
         var response = service.cerrar(1, true);
 
         assertThat(response.estado()).isEqualTo("FINALIZADO");
+        assertThat(response.matricula()).isEqualTo("AA111BB");
+        assertThat(response.paradas()).extracting(ParadaRutaDTO::estado).containsExactly("ENTREGADA");
         assertThat(entrega.getVehiculo().getEstado().getNombre()).isEqualTo("EN_MANTENIMIENTO");
     }
 
@@ -190,6 +217,20 @@ class EntregaEstadoServiceTest {
                 .thenReturn(Optional.of(inconsistent.getHistoricos().getFirst()));
         assertThatThrownBy(() -> service.finalizar(2)).isInstanceOf(BusinessException.class);
         verify(paradas, never()).findByEntrega_IdEntregaOrderByOrdenAsc(2);
+        verify(entregas, never()).save(any());
+    }
+
+    @Test void rechazaEntregaSinVehiculoAsignadoSinPersistirCambios() {
+        Entrega sinVehiculo = entrega("EN_CURSO", "EN_VIAJE");
+        sinVehiculo.setVehiculo(null);
+        when(entregas.findById(1)).thenReturn(Optional.of(sinVehiculo));
+
+        assertThatThrownBy(() -> service.finalizar(1)).isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+
+        assertThat(sinVehiculo.getFechaFin()).isNull();
+        assertThat(sinVehiculo.getEstadoActual().getNombre()).isEqualTo("EN_CURSO");
+        verifyNoInteractions(historicos, paradas, vehiculos);
         verify(entregas, never()).save(any());
     }
 

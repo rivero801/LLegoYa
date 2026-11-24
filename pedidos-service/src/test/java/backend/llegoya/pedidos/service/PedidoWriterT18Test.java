@@ -112,6 +112,22 @@ class PedidoWriterT18Test {
     }
 
     @Test
+    void reintentoConMismaOperacionYMismoMotivoPeroFechaDistintaEsConflicto() {
+        var original = request(501, 70, "Domicilio cerrado");
+        writer.registrarIntentoFallido(42, original, clave(501));
+        var reintento = new IntentoFallidoRequestDTO(70, 501, "Domicilio cerrado",
+                original.fechaIntento().plusSeconds(4));
+
+        assertThatThrownBy(() -> writer.registrarIntentoFallido(42, reintento, clave(501)))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(error -> assertThat(((BusinessException) error).getStatus())
+                        .isEqualTo(HttpStatus.CONFLICT));
+        assertThat(pedidoActual.getHistoricos()).hasSize(2);
+        assertThat(aplicados).hasSize(1);
+        verify(comandos, org.mockito.Mockito.times(1)).save(any(ComandoPedidoAplicado.class));
+    }
+
+    @Test
     void mismaParadaConContenidoDistintoDevuelve409SinModificarElPedido() {
         writer.registrarIntentoFallido(42, request(501, 70, "Domicilio cerrado"), clave(501));
 

@@ -39,9 +39,14 @@ class EntregaEstadoControllerTest {
     @Test
     void cierreAceptaBodyOpcionalYDevuelveDetalle() throws Exception {
         when(service.cerrar(70, null)).thenReturn(detalle());
+        when(service.cerrar(70, false)).thenReturn(detalle());
         when(service.cerrar(70, true)).thenReturn(detalle());
 
         mvc.perform(patch("/entregas/70/cierre"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("FINALIZADO"));
+        mvc.perform(patch("/entregas/70/cierre").contentType("application/json")
+                        .content("{\"requiereMantenimiento\":false}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.estado").value("FINALIZADO"));
         mvc.perform(patch("/entregas/70/cierre").contentType("application/json")
@@ -50,6 +55,7 @@ class EntregaEstadoControllerTest {
                 .andExpect(jsonPath("$.fechaFin").exists());
 
         verify(service).cerrar(70, null);
+        verify(service).cerrar(70, false);
         verify(service).cerrar(70, true);
     }
 

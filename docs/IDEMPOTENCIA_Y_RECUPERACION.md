@@ -40,7 +40,7 @@ Pedidos compara el identificador del pedido en la URL, el tipo, `idEntrega`, `co
 |---|---|
 | Primer comando válido para el pedido y su intento | Aplicar su transición y registrar el resultado antes de responder. |
 | Misma clave con el mismo contenido, ya aplicado | Reconocer el efecto sin volver a escribir historial ni contador. En el fallo, T04 exige devolver `200` con el estado y contador vigentes, incluso si el pedido cambió después. Entregas confirma su parada a partir de la respuesta al comando, aunque el estado vigente de Pedidos corresponda a un intento posterior. |
-| Misma clave con contenido diferente | Proponer `409`, conservar el registro original y derivar la discrepancia a revisión. El código de error queda pendiente de acuerdo. |
+| Misma clave con contenido diferente | Devolver `409 Conflict` y conservar el comando original. Para T32, Entregas persiste motivo normalizado y fecha UTC antes del envío; un reintento debe reenviar ambos valores sin regenerarlos. |
 | Éxito y fallo compiten por la misma parada | Solo una resolución puede confirmarse. La otra se rechaza con el conflicto acordado, incluso si llega con una clave distinta. |
 | Reenvío de inicio cuando el pedido ya salió de `EN_RUTA`, o confirmación de éxito desde otra parada sobre un pedido ya `ENTREGADO` | Requiere acuerdo con Pedidos. T04 contempla `200` para el inicio repetido en la misma entrega mientras sigue `EN_RUTA` y para un pedido ya entregado. La asociación histórica evita confirmar por accidente otro intento. |
 
@@ -51,6 +51,7 @@ Los nombres son conceptuales. Cada tabla y sus restricciones se implementarán e
 | Esquema y registro | Atributos mínimos | Responsabilidad y restricciones |
 |---|---|---|
 | `pedidos.comando_aplicado` | `tipo`, `codParada`, `nroPedido`, `idEntrega`, clave, contenido comparable, resultado y fecha de aplicación | Unicidad de `(codParada, tipo)`. Unicidad adicional de `codParada` para resultados finales de éxito o fallo. La relación con Pedido es local. Entrega y parada son referencias lógicas. |
+| `entregas.parada` (T32) | `motivo_intento_fallo`, `fecha_intento_fallo`, `motivo_fallo`, `fecha_resolucion` | V6 persiste el payload original aunque Pedidos no responda. Solo tras un `2xx` se copia el motivo a `motivo_fallo` y se establece el resultado `FALLIDA`; la fecha original se conserva para idempotencia y auditoría. |
 | `entregas.inicio_recorrido` | `idEntrega`, estado del inicio, fecha de creación y fecha de confirmación | Un solo inicio por entrega. Fija el conjunto de paradas a partir de los comandos de inicio creados en la misma transacción. La entrega se activa al confirmar todos. |
 | `entregas.comando_pendiente` | `idEntrega`, `codParada`, `nroPedido`, tipo, clave, payload original, correlación, fase, envíos usados, próxima ejecución, vencimiento del reclamo, versión del reclamo y último resultado | Unicidad por parada y tipo. Una sola intención de desenlace por parada. Las fases distinguen pendiente, en envío, confirmado y en revisión. El reclamo con vencimiento permite retomar trabajo tras un reinicio. |
 | `entregas.reserva_pedido_activa` | `nroPedido`, `idEntrega`, fecha de reserva | Un solo poseedor activo por pedido, con `nroPedido` único. El historial se conserva en las paradas aunque se libere la reserva. |
@@ -124,7 +125,7 @@ sequenceDiagram
 
 ### 4. Registro de intento fallido
 
-Con menos de tres fallos confirmados, Pedidos deja el pedido `PENDIENTE` para futura reprogramación. Entregas conserva la parada original como `FALLIDA`.
+Con menos de tres fallos confirmados, Pedidos deja el pedido `PENDIENTE` para futura reprogramación. Antes de llamar a Pedidos, Entregas confirma en una transacción breve el motivo normalizado y la fecha original; la llamada HTTP ocurre con esa transacción cerrada. Tras un `2xx`, una segunda transacción marca la parada `FALLIDA`. Si Pedidos falla o vence el timeout, la parada sigue `PENDIENTE` y el reintento reutiliza motivo y fecha.
 
 ```mermaid
 sequenceDiagram
@@ -132,11 +133,11 @@ sequenceDiagram
     participant E as Entregas
     participant P as Pedidos
     R->>E: PATCH de fallo con motivo
-    E->>E: Guardar intención y payload
+    E->>E: Persistir motivo y fecha originales; cerrar transacción
     E->>P: PATCH intento-fallido con clave de la parada
     P->>P: Confirmar incremento a uno o dos e historial PENDIENTE
     P-->>E: HTTP 200 con estado y contador
-    E->>E: Confirmar parada FALLIDA y comando
+    E->>E: Confirmar parada FALLIDA en una transacción local
     E-->>R: Fallo registrado
 ```
 
@@ -269,7 +270,7 @@ Pedidos puede aceptar una cancelación mientras Entregas crea una reserva si amb
 | T18 | Implementar en Pedidos el fallo idempotente y el tercer fallo. Confirmar contador, historial y registro del comando en una transacción. |
 | T30 | Orquestar el inicio por parada, registrar el progreso y activar entrega y vehículo al confirmar todos los pedidos. |
 | T31 | Confirmar la entrega exitosa en Pedidos y resolver la parada en Entregas con reconocimiento de duplicados. |
-| T32 | Notificar el fallo desde Entregas, cerrar la parada tras el `200` y permitir reprogramar cuando el pedido siga `PENDIENTE` y RN07 lo permita. La reprogramación crea otra parada. |
+| T32 | Persistir motivo y fecha originales, notificar fuera de la transacción local y cerrar la parada tras el `2xx`. Una respuesta remota fallida conserva la parada `PENDIENTE` y su intención para reintentar. Permitir reprogramar cuando la entrega anterior esté cerrada, el pedido siga `PENDIENTE` y RN07 lo permita; la reprogramación crea otra parada y conserva la anterior. |
 | T34 | Garantizar reservas exclusivas de pedidos y vehículos, y verificar el rollback ante carreras. |
 | T35 | Despachar pendientes, mantener límites tras reinicios, recuperar reclamos vencidos y derivar a revisión los casos agotados o contradictorios. |
 
@@ -287,6 +288,7 @@ Usar PostgreSQL para verificar transacciones, carreras y unicidad. Para distingu
 | Segundo pedido sin confirmación después de iniciar el primero | Reanudar los comandos pendientes | Antes de reanudar, `PLANIFICADO` y `DISPONIBLE` con reservas. Al completar el segundo, activación única. |
 | Parada pendiente y pedido en ruta | Confirmar éxito | Pedido `ENTREGADO` y parada `ENTREGADA`, con un solo historial de transición. |
 | Parada pendiente y pedido en ruta con cero o un fallo | Registrar un fallo nuevo | Parada `FALLIDA`, pedido `PENDIENTE` e incremento de uno. |
+| Parada `FALLIDA` en una entrega `EN_CURSO` y pedido `PENDIENTE` | Cerrar la entrega y replanificar el pedido | La parada fallida sigue en el historial; la nueva entrega crea otra parada y la validación acepta el pedido sin una entrega activa anterior. |
 | Pedido en ruta con dos fallos y una tercera parada distinta | Registrar el tercer fallo y repetir el comando | Pedido `DEVUELTO`, contador `3` y tres paradas históricas. |
 | Pedido con comando de fallo aplicado y con estado posterior distinto | Reenviar contenido idéntico y luego probar contenido divergente con la misma clave | El duplicado devuelve el estado y contador vigentes sin escrituras nuevas. El contenido divergente recibe el conflicto acordado. |
 | Parada pendiente | Enviar duplicados en paralelo y repetir el ensayo con éxito y fallo en competencia | Un solo efecto para el duplicado. Un solo desenlace final en la segunda carrera. |

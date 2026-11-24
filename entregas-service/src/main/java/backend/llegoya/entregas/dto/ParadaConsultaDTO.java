@@ -11,5 +11,6 @@ public record ParadaConsultaDTO(
         Integer idDireccion,
         String estado,
         LocalDateTime fechaResolucion,
+        String motivoFallo,
         EntregaAsociadaDTO entrega
 ) {}

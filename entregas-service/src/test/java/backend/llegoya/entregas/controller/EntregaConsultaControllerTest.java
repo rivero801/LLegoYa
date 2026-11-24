@@ -38,11 +38,12 @@ class EntregaConsultaControllerTest {
     }
 
     @Test void detalleRutaYParadasDevuelvenItinerarioOrdenado() throws Exception {
-        var paradas = List.of(new ParadaRutaDTO(5, 1, 101, 201, "PENDIENTE", 1200.5, 240.0));
+        var paradas = List.of(new ParadaRutaDTO(5, 1, 101, 201, "FALLIDA", 1200.5, 240.0,
+                java.time.LocalDateTime.of(2026, 11, 23, 10, 30), "domicilio cerrado"));
         when(service.obtener(4)).thenReturn(new EntregaDetalleDTO(4, "EN_CURSO", "AA111BB", 7,
                 "Central", null, null, 3000.0, 600.0, paradas));
         when(service.ruta(4)).thenReturn(new EntregaRutaDTO(4, "EN_CURSO", "AA111BB", 3000.0, 600.0, paradas));
-        var paradasSinMetricas = List.of(new ParadaRutaDTO(6, 1, 102, 202, "PENDIENTE", null, null));
+        var paradasSinMetricas = List.of(new ParadaRutaDTO(6, 1, 102, 202, "PENDIENTE", null, null, null, null));
         when(service.obtener(5)).thenReturn(new EntregaDetalleDTO(5, "PLANIFICADO", "AA111BB", 7,
                 "Central", null, null, null, null, paradasSinMetricas));
         when(service.ruta(5)).thenReturn(new EntregaRutaDTO(5, "PLANIFICADO", "AA111BB", null, null,
@@ -57,7 +58,9 @@ class EntregaConsultaControllerTest {
                 .andExpect(jsonPath("$.duracionSegundos").value(600.0))
                 .andExpect(jsonPath("$.paradas[0].orden").value(1))
                 .andExpect(jsonPath("$.paradas[0].distanciaTramoMetros").value(1200.5))
-                .andExpect(jsonPath("$.paradas[0].duracionTramoSegundos").value(240.0));
+                .andExpect(jsonPath("$.paradas[0].duracionTramoSegundos").value(240.0))
+                .andExpect(jsonPath("$.paradas[0].fechaResolucion").exists())
+                .andExpect(jsonPath("$.paradas[0].motivoFallo").value("domicilio cerrado"));
         mvc.perform(get("/entregas/5")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.distanciaMetros").value(nullValue()))
                 .andExpect(jsonPath("$.duracionSegundos").value(nullValue()));
