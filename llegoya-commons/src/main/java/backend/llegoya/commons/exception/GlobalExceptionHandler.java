@@ -258,11 +258,10 @@ public class GlobalExceptionHandler {
         // Preserve the wire identifier while avoiding arbitrary header values in logs.
         String logId = UUID_FORMAT.matcher(correlationId).matches() ? correlationId : fingerprint(correlationId);
         var event = status.is5xxServerError() ? log.atError() : log.atWarn();
-        String detail = exception instanceof ExternalServiceUnavailableException
-                ? exception.getMessage() : "";
-        if (exception instanceof ExternalServiceUnavailableException) {
-            event.log("Error HTTP [{}] exceptionType={} correlationId={} diagnostic={}",
-                    status.value(), exception.getClass().getSimpleName(), logId, detail);
+        if (exception instanceof ExternalServiceUnavailableException && exception.getCause() != null) {
+            event.log("Error HTTP [{}] exceptionType={} correlationId={} causeType={}",
+                    status.value(), exception.getClass().getSimpleName(), logId,
+                    exception.getCause().getClass().getSimpleName());
         } else {
             event.log("Error HTTP [{}] exceptionType={} correlationId={}",
                     status.value(), exception.getClass().getSimpleName(), logId);
