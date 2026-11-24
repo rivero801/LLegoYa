@@ -42,18 +42,18 @@ La respuesta interna de fallo contiene el número de pedido, el estado actual y 
 
 ```mermaid
 flowchart TD
-    A[Parada nueva: el repartidor informa un fallo real] --> B[Entregas persiste motivo y fecha del intento]
-    B --> C[Envía PATCH a Pedidos con clave de esa parada]
-    C --> D{Pedidos confirmó el comando?}
-    D -->|Sí, primer procesamiento| E[Contador +1; cierra estado vigente y abre el siguiente]
-    E --> F{Contador resultante}
-    F -->|1 o 2| G[Pedido PENDIENTE; puede reprogramarse]
-    F -->|3| H[Pedido DEVUELTO; no se reprograma]
-    D -->|Respuesta perdida o timeout| I[Reenvío técnico del mismo comando y payload]
-    I --> J{Pedidos ya registró esa parada?}
-    J -->|Sí, mismo contenido| K[Devuelve resultado actual; no suma otro intento]
-    J -->|No| C
-    J -->|Contenido diferente| L[409; requiere revisión del conflicto]
+    A["Fallo real en una parada nueva"] --> B["Entregas persiste motivo y fecha del intento"]
+    B --> C["Envía PATCH a Pedidos con la clave de esa parada"]
+    C --> D{"¿Pedidos confirmó el comando?"}
+    D -->|Primer procesamiento| E["Suma un intento y registra la transición"]
+    E --> F{"¿Cuál es el contador resultante?"}
+    F -->|Uno o dos| G["Pedido PENDIENTE; puede reprogramarse"]
+    F -->|Tres| H["Pedido DEVUELTO; no se reprograma"]
+    D -->|Timeout o respuesta perdida| I["Reenvía el mismo comando y payload"]
+    I --> J{"¿La parada ya fue registrada?"}
+    J -->|Mismo contenido| K["Devuelve el resultado actual sin duplicar el efecto"]
+    J -->|No existe| C
+    J -->|Contenido diferente| L["409; revisar el conflicto"]
 ```
 
 El diagrama separa dos contadores implícitos que no deben confundirse. El **intento de entrega** es un evento de negocio: una parada distinta terminó fallida y Pedidos lo confirmó. El **reintento técnico** es el reenvío de la misma petición porque hubo timeout, desconexión o respuesta perdida. Este último conserva clave y contenido, y no aumenta `cantIntentosFallidos` si el primer envío ya se había aplicado.
@@ -131,7 +131,22 @@ El endpoint público valida que el token no sea nulo ni esté en blanco (`400 SO
 
 Al crear el pedido, el token se produce con `SecureRandom` a partir de 32 bytes y se codifica Base64 URL-safe sin padding. La columna tiene restricción única y longitud máxima de 128 caracteres. La respuesta de alta entrega el token una vez para que el cliente lo conserve y comparta por el canal previsto.
 
-El token funciona como una credencial de capacidad: quien lo posee puede consultar el resumen público. Por eso debe tratarse como secreto. No conviene incluirlo en capturas, tickets públicos, analítica o logs accesibles a terceros; la ruta lo lleva como segmento de URL, así que la infraestructura que registre URLs debe evitar retenerlo o debe proteger esos logs. La aplicación limita los campos expuestos, pero la privacidad del seguimiento también depende de no divulgar el token.
+### Seguridad del seguimiento público
+
+La ruta `GET /seguimiento/{token}` está declarada con acceso `PUBLIC` en `ApiPolicy`: no requiere un rol funcional ni una cuenta de operador. El control de acceso es la posesión del token. Por lo tanto, el token debe tratarse como una credencial secreta y cualquier persona que lo obtenga puede consultar el resumen del pedido.
+
+La implementación reduce el riesgo de adivinarlo generando 32 bytes aleatorios con `SecureRandom` (256 bits antes de codificar) y almacenando el resultado en una columna única. La consulta compara el token recibido con el valor persistido. Los tokens vacíos se rechazan con `400 SOLICITUD_INVALIDA`; uno que no corresponde a un pedido devuelve `404 RECURSO_NO_ENCONTRADO`.
+
+La respuesta aplica minimización de datos: expone solo `nroPedido`, estado vigente y `fechaCreacion`. No entrega nombre del destinatario, dirección, coordenadas, valor declarado, fragilidad, contador de intentos ni la secuencia completa del historial. Para consultar el historial detallado se usa otra ruta, protegida por el rol `OPERADOR_LOGISTICO`.
+
+Como el token viaja en la ruta, puede quedar registrado en historial del navegador, logs de proxy o servidor, herramientas de monitoreo y capturas de pantalla. Para preservar su confidencialidad:
+
+- Compartir el enlace únicamente con el destinatario por un canal privado y no publicar el token en tickets, chats abiertos, analítica o capturas.
+- Usar HTTPS en los entornos desplegados para proteger el token durante el transporte.
+- Configurar proxy, gateway, servidor y monitoreo para omitir o redactar el segmento `/seguimiento/{token}` en los logs y limitar quién puede acceder a esos registros.
+- Evitar que páginas de seguimiento carguen recursos de terceros que puedan recibir la URL como `Referer`.
+
+Estos últimos puntos son recomendaciones operativas: el código revisado genera y valida el token y limita la respuesta, pero no implementa rotación, expiración, revocación ni rate limiting específico para esta ruta. Si esos controles son requisitos del despliegue, deben definirse y configurarse explícitamente en la capa correspondiente.
 
 ### Ejemplos HTTP
 
