@@ -1,6 +1,7 @@
 package backend.llegoya.pedidos.service;
 
 import backend.llegoya.commons.exception.BusinessException;
+import backend.llegoya.commons.exception.ErrorCodes;
 import backend.llegoya.pedidos.api.HistorialEstadoPedidoResponse;
 import backend.llegoya.pedidos.api.SeguimientoPedidoResponse;
 import backend.llegoya.pedidos.client.DepositoClient;
@@ -21,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class PedidoServiceT38Test {
@@ -31,20 +33,20 @@ class PedidoServiceT38Test {
             pedidos, historicos, mock(DepositoClient.class), mock(PedidoWriter.class));
 
     @Test
-    void devuelveElHistorialEnElOrdenDelRepositorioConSusFechas() {
+    void conservaElOrdenRecibidoDelRepositorioYDevuelveSusFechas() {
         Instant creado = Instant.parse("2026-11-20T12:00:00Z");
         Instant inicioRuta = Instant.parse("2026-11-20T14:00:00Z");
         when(pedidos.existsById(42)).thenReturn(true);
         when(historicos.findByPedido_NroPedidoOrderByFechaInicioAscIdHistoricoEstadoAsc(42))
                 .thenReturn(List.of(
-                        new HistoricoEstadoPedido(new Estado("PENDIENTE", "PEDIDO"), creado, inicioRuta),
-                        new HistoricoEstadoPedido(new Estado("EN_RUTA", "PEDIDO"), inicioRuta, null)));
+                        new HistoricoEstadoPedido(new Estado("EN_RUTA", "PEDIDO"), inicioRuta, null),
+                        new HistoricoEstadoPedido(new Estado("PENDIENTE", "PEDIDO"), creado, inicioRuta)));
 
         var resultado = service.historialEstados(42);
 
         assertThat(resultado).containsExactly(
-                new HistorialEstadoPedidoResponse("PENDIENTE", creado, inicioRuta),
-                new HistorialEstadoPedidoResponse("EN_RUTA", inicioRuta, null));
+                new HistorialEstadoPedidoResponse("EN_RUTA", inicioRuta, null),
+                new HistorialEstadoPedidoResponse("PENDIENTE", creado, inicioRuta));
         verify(historicos).findByPedido_NroPedidoOrderByFechaInicioAscIdHistoricoEstadoAsc(42);
     }
 
@@ -54,8 +56,11 @@ class PedidoServiceT38Test {
 
         assertThatThrownBy(() -> service.historialEstados(404))
                 .isInstanceOf(BusinessException.class)
-                .satisfies(error -> assertThat(((BusinessException) error).getStatus())
-                        .isEqualTo(HttpStatus.NOT_FOUND));
+                .satisfies(error -> {
+                    BusinessException business = (BusinessException) error;
+                    assertThat(business.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
+                    assertThat(business.getCode()).isEqualTo(ErrorCodes.RECURSO_NO_ENCONTRADO);
+                });
 
         verify(historicos, never()).findByPedido_NroPedidoOrderByFechaInicioAscIdHistoricoEstadoAsc(404);
     }
@@ -75,17 +80,41 @@ class PedidoServiceT38Test {
     }
 
     @Test
-    void rechazaTokenVacioYTokenDesconocido() {
+    void rechazaTokenNuloSinConsultarElRepositorio() {
+        assertThatThrownBy(() -> service.seguimiento(null))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(error -> {
+                    BusinessException business = (BusinessException) error;
+                    assertThat(business.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(business.getCode()).isEqualTo(ErrorCodes.SOLICITUD_INVALIDA);
+                });
+
+        verifyNoInteractions(pedidos);
+    }
+
+    @Test
+    void rechazaTokenVacioSinConsultarElRepositorio() {
         assertThatThrownBy(() -> service.seguimiento("  "))
                 .isInstanceOf(BusinessException.class)
-                .satisfies(error -> assertThat(((BusinessException) error).getStatus())
-                        .isEqualTo(HttpStatus.BAD_REQUEST));
-        verify(pedidos, never()).findByTokenSeguimiento("  ");
+                .satisfies(error -> {
+                    BusinessException business = (BusinessException) error;
+                    assertThat(business.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(business.getCode()).isEqualTo(ErrorCodes.SOLICITUD_INVALIDA);
+                });
 
+        verifyNoInteractions(pedidos);
+    }
+
+    @Test
+    void rechazaTokenDesconocidoConCodigoDeRecursoNoEncontrado() {
         when(pedidos.findByTokenSeguimiento("token-invalido")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.seguimiento("token-invalido"))
                 .isInstanceOf(BusinessException.class)
-                .satisfies(error -> assertThat(((BusinessException) error).getStatus())
-                        .isEqualTo(HttpStatus.NOT_FOUND));
+                .satisfies(error -> {
+                    BusinessException business = (BusinessException) error;
+                    assertThat(business.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
+                    assertThat(business.getCode()).isEqualTo(ErrorCodes.RECURSO_NO_ENCONTRADO);
+                });
+        verify(pedidos).findByTokenSeguimiento("token-invalido");
     }
 }
