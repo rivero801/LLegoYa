@@ -1,6 +1,7 @@
 package backend.llegoya.entregas.entity;
 
 import jakarta.persistence.*;
+import java.time.LocalDateTime;
 import java.util.Objects;
 
 @Entity
@@ -45,6 +46,9 @@ public class Parada {
 
     @Column(name = "duracion_tramo_segundos")
     private Double duracionTramoSegundos;
+
+    @Column(name = "fecha_resolucion")
+    private LocalDateTime fechaResolucion;
 
     public Parada() {
     }
@@ -119,6 +123,14 @@ public class Parada {
 
     public void setDuracionTramoSegundos(Double duracionTramoSegundos) {
         this.duracionTramoSegundos = duracionTramoSegundos;
+    }
+
+    public LocalDateTime getFechaResolucion() {
+        return fechaResolucion;
+    }
+
+    public void setFechaResolucion(LocalDateTime fechaResolucion) {
+        this.fechaResolucion = fechaResolucion;
     }
 
     @Override
