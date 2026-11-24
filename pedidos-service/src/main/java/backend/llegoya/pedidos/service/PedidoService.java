@@ -11,16 +11,16 @@ import backend.llegoya.pedidos.api.ActualizarPedidoRequest;
 import backend.llegoya.pedidos.api.PedidoCreadoResponse;
 import backend.llegoya.pedidos.api.PedidoResponse;
 import backend.llegoya.pedidos.api.HistorialEstadoPedidoResponse;
-import backend.llegoya.pedidos.entity.PendingOperacion;
 import backend.llegoya.pedidos.api.SeguimientoPedidoResponse;
 
+import backend.llegoya.pedidos.entity.PendingOperacion;
 import backend.llegoya.pedidos.client.DepositoClient;
 import backend.llegoya.pedidos.entity.Pedido;
 import backend.llegoya.pedidos.repository.PedidoRepository;
 import backend.llegoya.pedidos.repository.HistoricoEstadoPedidoRepository;
+import backend.llegoya.pedidos.repository.PendingOperacionRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import backend.llegoya.pedidos.service.PendingOperacionService;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -44,11 +44,11 @@ public class PedidoService {
                          DepositoClient depositoClient,
                          PedidoWriter pedidoWriter,
                          PendingOperacionService pendingOperacionService) {
-        this.pendingOperacionService = pendingOperacionService;
         this.pedidoRepository = pedidoRepository;
         this.historicoEstadoPedidoRepository = historicoEstadoPedidoRepository;
         this.depositoClient = depositoClient;
         this.pedidoWriter = pedidoWriter;
+        this.pendingOperacionService = pendingOperacionService;
     }
 
     public PedidoCreadoResponse crear(CrearPedidoRequest request) {
@@ -68,7 +68,6 @@ public class PedidoService {
         } catch (Exception e) {
             // Keep pending operation in PENDING state for retry; log and rethrow if needed
             System.err.println("[T35] Error during crear pedido, will retry: " + e.getMessage());
-            // Let the scheduler retry later; optionally wrap in BusinessException
             throw e;
         }
     }

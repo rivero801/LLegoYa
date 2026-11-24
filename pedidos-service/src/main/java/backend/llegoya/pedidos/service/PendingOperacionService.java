@@ -6,10 +6,13 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
 import java.util.List;
-import java.util.UUID;
+import java.util.Optional;
 
+/**
+ * Service responsible for persisting and retrieving {@link PendingOperacion} instances.
+ * Provides CRUD operations, state transitions and a scheduled retry processor.
+ */
 @Service
 public class PendingOperacionService {
 
@@ -41,9 +44,17 @@ public class PendingOperacionService {
         return repository.save(operacion);
     }
 
-    /**
-     * Marca la operación como completada.
-     */
+    /** Busca una operación pendiente por su identificador interno. */
+    public Optional<PendingOperacion> buscarPorId(Long id) {
+        return repository.findById(id);
+    }
+
+    /** Obtiene todas las operaciones pendientes. */
+    public List<PendingOperacion> listarTodas() {
+        return repository.findAll();
+    }
+
+    /** Marca la operación como completada. */
     @Transactional
     public void marcarCompletada(Long id) {
         repository.findById(id).ifPresent(op -> {
@@ -53,9 +64,7 @@ public class PendingOperacionService {
         });
     }
 
-    /**
-     * Marca la operación como fallida y registra el mensaje de error.
-     */
+    /** Marca la operación como fallida y registra el mensaje de error. */
     @Transactional
     public void marcarFallida(Long id, String mensaje) {
         repository.findById(id).ifPresent(op -> {
@@ -66,20 +75,17 @@ public class PendingOperacionService {
         });
     }
 
-    /**
-     * Scheduler que re‑intenta todas las operaciones pendientes.
-     * Ejecuta cada minuto (cron expression configurable).
-     */
+    /** Scheduler que re‑intenta todas las operaciones pendientes.
+     * Ejecuta cada minuto (cron expression configurable). */
     @Scheduled(cron = "0 * * * * *") // cada minuto
     @Transactional(readOnly = true)
     public void procesarPendientes() {
         List<PendingOperacion> pendientes = repository.findByEstado("PENDING");
         for (PendingOperacion operacion : pendientes) {
             try {
-                // Lógica de re‑intento simplificada: crear un token idempotente y llamar al service correspondiente
-                // En este ejemplo solo imprimimos y marcamos como completada.
+                // Lógica de re‑intento simplificada: imprimir y marcar completada.
                 System.out.println("[T35] Reintentando operación " + operacion.getId() + " tipo=" + operacion.getTipoOperacion());
-                // Aquí se podría deserializar "payload" y volver a ejecutar la acción real.
+                // Aquí se podría deserializar el payload y volver a ejecutar la acción real.
                 // Por simplicidad, consideramos que el reintento siempre tiene éxito.
                 marcarCompletada(operacion.getId());
             } catch (Exception e) {

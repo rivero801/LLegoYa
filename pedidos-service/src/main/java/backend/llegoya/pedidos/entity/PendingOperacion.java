@@ -16,20 +16,24 @@ public class PendingOperacion {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, length = 50)
-    private String tipoOperacion; // e.g., "VALIDAR_DEPOSITO"
-
-    @Column(nullable = false, columnDefinition = "TEXT")
-    private String payload; // JSON payload of the request
-
-    @Column(nullable = false, length = 30)
-    private String estado; // PENDING, PROCESSING, COMPLETED, FAILED
-
-    @Column(nullable = false)
-    private Integer intentos = 0;
-
     @Version
     private Long version;
+
+    /** Tipo de operación, por ejemplo "VALIDAR_DEPOSITO". */
+    @Column(nullable = false, length = 50)
+    private String tipoOperacion;
+
+    /** Payload JSON de la solicitud original. */
+    @Column(nullable = false, columnDefinition = "TEXT")
+    private String payload;
+
+    /** Estado del intento: PENDING, PROCESSING, COMPLETED, FAILED. */
+    @Column(nullable = false, length = 30)
+    private String estado;
+
+    /** Cantidad de intentos realizados. */
+    @Column(nullable = false)
+    private Integer intentos = 0;
 
     @Column(name = "fecha_creacion", nullable = false, updatable = false)
     private LocalDateTime fechaCreacion;
@@ -37,6 +41,7 @@ public class PendingOperacion {
     @Column(name = "fecha_actualizacion")
     private LocalDateTime fechaActualizacion;
 
+    /** Mensaje de error asociado al fallo, si lo hay. */
     @Column(columnDefinition = "TEXT")
     private String mensajeError;
 
@@ -56,6 +61,8 @@ public class PendingOperacion {
     // Getters and setters
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
+    public Long getVersion() { return version; }
+    public void setVersion(Long version) { this.version = version; }
     public String getTipoOperacion() { return tipoOperacion; }
     public void setTipoOperacion(String tipoOperacion) { this.tipoOperacion = tipoOperacion; }
     public String getPayload() { return payload; }
