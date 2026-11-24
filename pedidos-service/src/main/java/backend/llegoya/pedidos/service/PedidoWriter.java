@@ -396,12 +396,15 @@ public class PedidoWriter {
     }
 
     private void aplicarTransicion(Pedido pedido, Estado nuevoEstado, Instant ahora) {
-        pedido.getHistoricos().stream()
+        HistoricoEstadoPedido vigente = pedido.getHistoricos().stream()
                 .filter(historico -> historico.getFechaFin() == null)
                 .findFirst()
                 .orElseThrow(() -> new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
-                        ErrorCodes.ERROR_INTERNO_SERVIDOR, "El pedido no tiene un estado vigente."))
-                .setFechaFin(ahora);
+                        ErrorCodes.ERROR_INTERNO_SERVIDOR, "El pedido no tiene un estado vigente."));
+        vigente.setFechaFin(ahora);
+        // La base admite un solo estado vigente por pedido. Cerrarlo en la base
+        // antes de insertar el reemplazo evita que Hibernate ejecute primero el INSERT.
+        pedidoRepository.flush();
         pedido.addHistorico(new HistoricoEstadoPedido(nuevoEstado, ahora, null));
     }
 
